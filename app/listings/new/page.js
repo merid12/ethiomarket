@@ -6,6 +6,7 @@ import { supabase } from "../../../lib/supabase";
 
 export default function NewListingPage() {
   const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
@@ -15,20 +16,31 @@ export default function NewListingPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    async function loadCategories() {
-      const { data, error } = await supabase
-        .from("categories")
-        .select("id, name")
-        .order("name");
+  async function loadCategories() {
+    setCategoriesLoading(true);
+    setMessage("");
 
-      if (error) {
-        setMessage(error.message);
-      } else {
-        setCategories(data || []);
-      }
+    const { data, error } = await supabase
+      .from("categories")
+      .select("id, name")
+      .order("name");
+
+    setCategoriesLoading(false);
+
+    if (error) {
+      setCategories([]);
+      setMessage("Category loading error: " + error.message);
+      return;
     }
 
+    setCategories(data || []);
+
+    if (!data || data.length === 0) {
+      setMessage("No categories found in the database.");
+    }
+  }
+
+  useEffect(() => {
     loadCategories();
   }, []);
 
@@ -38,33 +50,41 @@ export default function NewListingPage() {
     setMessage("");
 
     try {
-      const { data: { user }, error: authError } =
-        await supabase.auth.getUser();
+      const {
+        data: { user },
+        error: authError
+      } = await supabase.auth.getUser();
 
       if (authError || !user) {
         throw new Error("Please log in before posting a listing.");
       }
 
-      const { data: listing, error: listingError } = await supabase
-        .from("listings")
-        .insert({
-          seller_id: user.id,
-          category_id: categoryId,
-          title,
-          description,
-          price: Number(price),
-          currency: "ETB",
-          city,
-          status: "pending"
-        })
-        .select()
-        .single();
+      if (!categoryId) {
+        throw new Error("Please choose a category.");
+      }
+
+      const { data: listing, error: listingError } =
+        await supabase
+          .from("listings")
+          .insert({
+            seller_id: user.id,
+            category_id: categoryId,
+            title,
+            description,
+            price: Number(price),
+            currency: "ETB",
+            city,
+            status: "pending"
+          })
+          .select()
+          .single();
 
       if (listingError) throw listingError;
 
       if (image) {
         const safeName = image.name.replace(
-          /[^a-zA-Z0-9.-]/g, "-"
+          /[^a-zA-Z0-9.-]/g,
+          "-"
         );
 
         const imagePath =
@@ -100,7 +120,10 @@ export default function NewListingPage() {
         }
       }
 
-      setMessage("Listing submitted successfully! It is awaiting approval.");
+      setMessage(
+        "Listing submitted successfully! It is awaiting approval."
+      );
+
       setTitle("");
       setDescription("");
       setPrice("");
@@ -147,13 +170,20 @@ export default function NewListingPage() {
         />
 
         <label>Category</label>
+
         <select
           required
           value={categoryId}
           onChange={e => setCategoryId(e.target.value)}
           style={field}
+          disabled={categoriesLoading}
         >
-          <option value="">Choose category</option>
+          <option value="">
+            {categoriesLoading
+              ? "Loading categories..."
+              : "Choose category"}
+          </option>
+
           {categories.map(category => (
             <option key={category.id} value={category.id}>
               {category.name}
@@ -161,12 +191,25 @@ export default function NewListingPage() {
           ))}
         </select>
 
+        {!categoriesLoading && categories.length === 0 && (
+          <button
+            type="button"
+            onClick={loadCategories}
+            style={{
+              ...button,
+              marginBottom: "15px"
+            }}
+          >
+            Retry Loading Categories
+          </button>
+        )}
+
         <label>Description</label>
         <textarea
           value={description}
           onChange={e => setDescription(e.target.value)}
           placeholder="Describe your product"
-          style={{...field, minHeight: "100px"}}
+          style={{ ...field, minHeight: "100px" }}
         />
 
         <label>Price (ETB)</label>
@@ -194,16 +237,25 @@ export default function NewListingPage() {
         <input
           type="file"
           accept="image/*"
-          onChange={e => setImage(e.target.files[0] || null)}
+          onChange={e =>
+            setImage(e.target.files[0] || null)
+          }
           style={field}
         />
 
-        <button disabled={loading} style={button}>
+        <button
+          disabled={loading || categoriesLoading}
+          style={button}
+        >
           {loading ? "Submitting..." : "Submit Listing"}
         </button>
 
         {message && (
-          <p style={{marginTop: "15px"}}>
+          <p style={{
+            marginTop: "15px",
+            color: "#b42318",
+            overflowWrap: "anywhere"
+          }}>
             {message}
           </p>
         )}
