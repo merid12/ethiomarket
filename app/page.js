@@ -28,9 +28,9 @@ export default function Home() {
       }}>
         <h1>EthioMarket</h1>
         <nav>
-          <a href="#" style={{color:"white", margin:"10px"}}>Home</a>
-          <a href="#" style={{color:"white", margin:"10px"}}>Login</a>
-          <a href="#" style={{color:"white", margin:"10px"}}>Register</a>
+        <a href="/" style={{color:"white", margin:"10px"}}>Home</a>
+<a href="/login" style={{color:"white", margin:"10px"}}>Login</a>
+<a href="/register" style={{color:"white", margin:"10px"}}>Register</a>
         </nav>
       </header>
 
