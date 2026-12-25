@@ -32,7 +32,7 @@ export default function Home() {
           category_id,
           listing_images(image_url)
         `)
-        .eq("status", "approved")
+        .eq("status", "active")
         .order("created_at", { ascending: false });
 
       if (!error) {
