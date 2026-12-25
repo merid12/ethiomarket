@@ -12,6 +12,7 @@ export default function InquiriesPage() {
   const [replies, setReplies] = useState({});
   const [replyStatus, setReplyStatus] = useState({});
   const [sendingId, setSendingId] = useState(null);
+  const [newInquiriesCount, setNewInquiriesCount] = useState(0);
 
   useEffect(() => {
     loadInquiries();
@@ -20,6 +21,7 @@ export default function InquiriesPage() {
   async function loadInquiries() {
     setLoading(true);
     setError("");
+    setNewInquiriesCount(0);
 
     try {
       const {
@@ -42,6 +44,7 @@ export default function InquiriesPage() {
           created_at,
           seller_reply,
           replied_at,
+          seller_read_at,
           listing:listings!inquiries_listing_id_fkey (
             id,
             title,
@@ -60,6 +63,32 @@ export default function InquiriesPage() {
       const sellerInquiries = (data || []).filter(
         (item) => item.listing?.seller_id === user.id
       );
+
+      const unreadInquiries = sellerInquiries.filter(
+        (item) => !item.seller_read_at
+      );
+
+      setNewInquiriesCount(unreadInquiries.length);
+
+      if (unreadInquiries.length > 0) {
+        const readTime = new Date().toISOString();
+
+        const unreadIds = unreadInquiries.map(
+          (item) => item.id
+        );
+
+        const { error: readError } = await supabase
+          .from("inquiries")
+          .update({ seller_read_at: readTime })
+          .in("id", unreadIds)
+          .is("seller_read_at", null);
+
+        if (readError) throw readError;
+
+        unreadInquiries.forEach((item) => {
+          item.seller_read_at = readTime;
+        });
+      }
 
       setInquiries(sellerInquiries);
 
@@ -85,11 +114,13 @@ export default function InquiriesPage() {
     setSendingId(item.id);
 
     try {
+      const replyTime = new Date().toISOString();
+
       const { error } = await supabase
         .from("inquiries")
         .update({
           seller_reply: reply,
-          replied_at: new Date().toISOString()
+          replied_at: replyTime
         })
         .eq("id", item.id);
 
@@ -101,7 +132,7 @@ export default function InquiriesPage() {
             ? {
                 ...inquiry,
                 seller_reply: reply,
-                replied_at: new Date().toISOString()
+                replied_at: replyTime
               }
             : inquiry
         )
@@ -158,6 +189,22 @@ export default function InquiriesPage() {
         </div>
       )}
 
+      {!loading && !error && newInquiriesCount > 0 && (
+        <div style={{
+          background: "#dcfce7",
+          color: "#166534",
+          padding: "14px",
+          borderRadius: "8px",
+          marginBottom: "20px"
+        }}>
+          <strong>
+            You have {newInquiriesCount} new buyer
+            {newInquiriesCount === 1 ? " inquiry" : " inquiries"}!
+          </strong>
+          <p>These inquiries are now marked as read.</p>
+        </div>
+      )}
+
       {!loading && !error && inquiries.length === 0 && (
         <div style={{
           padding: "25px",
@@ -209,6 +256,14 @@ export default function InquiriesPage() {
           <small>
             Received: {new Date(item.created_at).toLocaleString()}
           </small>
+
+          <p style={{
+            color: "#16804a",
+            fontSize: "13px",
+            fontWeight: "bold"
+          }}>
+            ✓ Read
+          </p>
 
           <hr style={{ margin: "18px 0" }} />
 
