@@ -18,6 +18,7 @@ export default function Home() {
   const [listings, setListings] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
     async function loadListings() {
@@ -45,8 +46,38 @@ export default function Home() {
       setLoading(false);
     }
 
+    async function checkUser() {
+      const {
+        data: { user }
+      } = await supabase.auth.getUser();
+
+      setUser(user);
+    }
+
     loadListings();
+    checkUser();
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user || null);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      alert(error.message);
+    } else {
+      setUser(null);
+      window.location.href = "/";
+    }
+  }
 
   const filteredListings = listings.filter((item) =>
     `${item.title} ${item.city || ""}`
@@ -74,11 +105,52 @@ export default function Home() {
       }}>
         <h1>EthioMarket</h1>
 
-        <nav>
-          <a href="/" style={navLink}>Home</a>
-          <a href="/login" style={navLink}>Login</a>
-          <a href="/register" style={navLink}>Register</a>
-          <a href="/listings/new" style={navLink}>Sell Product</a>
+        <nav style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "8px"
+        }}>
+          <Link href="/" style={navLink}>Home</Link>
+
+          {user ? (
+            <>
+              <Link href="/my-inquiries" style={navLink}>
+                My Messages
+              </Link>
+
+              <Link href="/inquiries" style={navLink}>
+                Seller Inbox
+              </Link>
+
+              <Link href="/listings/new" style={navLink}>
+                Sell Product
+              </Link>
+
+              <button
+                onClick={handleLogout}
+                style={{
+                  background: "#e99b27",
+                  color: "#172033",
+                  border: "none",
+                  padding: "10px 14px",
+                  borderRadius: "6px",
+                  cursor: "pointer",
+                  fontWeight: "bold"
+                }}
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href="/login" style={navLink}>Login</Link>
+              <Link href="/register" style={navLink}>Register</Link>
+              <Link href="/listings/new" style={navLink}>
+                Sell Product
+              </Link>
+            </>
+          )}
         </nav>
       </header>
 
@@ -263,6 +335,7 @@ export default function Home() {
 
 const navLink = {
   color: "white",
-  margin: "10px",
-  textDecoration: "none"
+  margin: "5px",
+  textDecoration: "none",
+  fontSize: "14px"
 };
