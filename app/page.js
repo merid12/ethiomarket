@@ -141,7 +141,9 @@ export default function Home() {
           alignItems: "center",
           gap: "8px"
         }}>
-          <Link href="/" style={navLink}>Home</Link>
+          <Link href="/" style={navLink}>
+            Home
+          </Link>
 
           {user ? (
             <>
@@ -160,6 +162,10 @@ export default function Home() {
                     {unreadCount}
                   </span>
                 )}
+              </Link>
+
+              <Link href="/favorites" style={navLink}>
+                ❤️ My Favorites
               </Link>
 
               <Link href="/inquiries" style={navLink}>
@@ -187,8 +193,14 @@ export default function Home() {
             </>
           ) : (
             <>
-              <Link href="/login" style={navLink}>Login</Link>
-              <Link href="/register" style={navLink}>Register</Link>
+              <Link href="/login" style={navLink}>
+                Login
+              </Link>
+
+              <Link href="/register" style={navLink}>
+                Register
+              </Link>
+
               <Link href="/listings/new" style={navLink}>
                 Sell Product
               </Link>
