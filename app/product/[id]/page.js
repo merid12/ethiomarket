@@ -12,16 +12,14 @@ export default function ProductDetailsPage() {
 
   const [product, setProduct] = useState(null);
   const [images, setImages] = useState([]);
+  const [seller, setSeller] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [failedImages, setFailedImages] = useState([]);
 
   useEffect(() => {
     async function loadProduct() {
       setLoading(true);
-      setError("");
 
-      // Load product information
       const { data, error: productError } = await supabase
         .from("listings")
         .select(`
@@ -31,7 +29,6 @@ export default function ProductDetailsPage() {
           price,
           currency,
           city,
-          created_at,
           seller_id
         `)
         .eq("id", id)
@@ -39,7 +36,6 @@ export default function ProductDetailsPage() {
         .single();
 
       if (productError) {
-        console.error("Product loading error:", productError.message);
         setError("Product not found or unavailable.");
         setLoading(false);
         return;
@@ -47,40 +43,46 @@ export default function ProductDetailsPage() {
 
       setProduct(data);
 
-      // Load product images separately
+      // Load product images
       const { data: imageData, error: imageError } = await supabase
         .from("listing_images")
         .select("id, image_url")
         .eq("listing_id", id);
 
       if (imageError) {
-        console.error("Image loading error:", imageError.message);
-        setImages([]);
+        console.error("Image error:", imageError.message);
       } else {
         setImages(imageData || []);
+      }
+
+      // Load seller profile
+      const { data: sellerData, error: sellerError } = await supabase
+        .from("profiles")
+        .select("display_name, city, avatar_url")
+        .eq("id", data.seller_id)
+        .maybeSingle();
+
+      if (sellerError) {
+        console.error("Seller error:", sellerError.message);
+      } else {
+        setSeller(sellerData);
       }
 
       setLoading(false);
     }
 
-    if (id) {
-      loadProduct();
-    }
+    if (id) loadProduct();
   }, [id]);
 
   if (loading) {
-    return (
-      <main style={{ padding: 30, textAlign: "center" }}>
-        Loading product...
-      </main>
-    );
+    return <main style={{ padding: 30 }}>Loading product...</main>;
   }
 
   if (error || !product) {
     return (
       <main style={{ padding: 30 }}>
-        <h2>{error || "Product not found."}</h2>
-        <Link href="/">← Back to Home</Link>
+        <p>{error || "Product not found."}</p>
+        <Link href="/">Back to Home</Link>
       </main>
     );
   }
@@ -94,11 +96,7 @@ export default function ProductDetailsPage() {
       color: "#172033"
     }}>
 
-      <Link href="/" style={{
-        color: "#15803d",
-        textDecoration: "none",
-        fontWeight: "bold"
-      }}>
+      <Link href="/" style={{ color: "#15803d" }}>
         ← Back to Home
       </Link>
 
@@ -113,47 +111,30 @@ export default function ProductDetailsPage() {
         <div>
           {images.length > 0 ? (
             images.map((image, index) => (
-              <div key={image.id || index}>
-                {!failedImages.includes(index) ? (
-                  <img
-                    src={image.image_url}
-                    alt={product.title}
-                    onError={() => {
-                      setFailedImages((previous) =>
-                        previous.includes(index)
-                          ? previous
-                          : [...previous, index]
-                      );
-                    }}
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      height: 350,
-                      objectFit: "contain",
-                      borderRadius: 12,
-                      marginBottom: 12,
-                      background: "#f3f4f6"
-                    }}
-                  />
-                ) : (
-                  <div style={{
-                    background: "#f3f4f6",
-                    padding: 40,
-                    textAlign: "center",
-                    borderRadius: 12,
-                    marginBottom: 12
-                  }}>
-                    Image could not be loaded.
-                  </div>
-                )}
-              </div>
+              <img
+                key={image.id || index}
+                src={image.image_url}
+                alt={product.title}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  height: 350,
+                  objectFit: "contain",
+                  borderRadius: 12,
+                  marginBottom: 12,
+                  background: "#f3f4f6"
+                }}
+              />
             ))
           ) : (
             <div style={{
               background: "#f3f4f6",
               padding: 60,
-              borderRadius: 12,
-              textAlign: "center"
+              textAlign: "center",
+              borderRadius: 12
             }}>
               No product image available.
             </div>
@@ -162,17 +143,11 @@ export default function ProductDetailsPage() {
 
         {/* Product Information */}
         <div>
-          <h1 style={{
-            fontSize: 28,
-            marginTop: 0
-          }}>
+          <h1 style={{ fontSize: 28 }}>
             {product.title}
           </h1>
 
-          <h2 style={{
-            color: "#15803d",
-            fontSize: 26
-          }}>
+          <h2 style={{ color: "#15803d", fontSize: 26 }}>
             {Number(product.price).toLocaleString()}{" "}
             {product.currency || "ETB"}
           </h2>
@@ -194,17 +169,63 @@ export default function ProductDetailsPage() {
 
           <hr />
 
-          <h3>Seller</h3>
+          {/* Seller Information */}
+          <h3>Seller Information</h3>
 
-          <p style={{ fontSize: 13, color: "#666" }}>
-            Seller ID: {product.seller_id}
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 15,
+            padding: 15,
+            background: "#f5f7fa",
+            borderRadius: 10
+          }}>
+            {seller?.avatar_url ? (
+              <img
+                src={seller.avatar_url}
+                alt="Seller"
+                style={{
+                  width: 60,
+                  height: 60,
+                  borderRadius: "50%",
+                  objectFit: "cover"
+                }}
+              />
+            ) : (
+              <div style={{
+                width: 60,
+                height: 60,
+                borderRadius: "50%",
+                background: "#dcebe2",
+                display: "grid",
+                placeItems: "center",
+                fontSize: 25
+              }}>
+                👤
+              </div>
+            )}
+
+            <div>
+              <h3 style={{ margin: "0 0 8px" }}>
+                {seller?.display_name || "Seller"}
+              </h3>
+
+              <p style={{
+                margin: 0,
+                color: "#666"
+              }}>
+                📍 {seller?.city || "City not provided"}
+              </p>
+            </div>
+          </div>
+
+          <p style={{
+            marginTop: 15,
+            color: "#666",
+            fontSize: 13
+          }}>
+            Contact seller functionality will be added next.
           </p>
-
-          <p style={{ color: "#666", fontSize: 14 }}>
-            Contact the seller through EthioMarket.
-            Seller contact details will be added soon.
-          </p>
-
         </div>
       </div>
     </main>
