@@ -1,0 +1,156 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { supabase } from "../../lib/supabase";
+
+export default function DashboardPage() {
+  const router = useRouter();
+
+  const [listings, setListings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  async function loadDashboard() {
+    setLoading(true);
+    setError("");
+
+    const { data: userData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !userData.user) {
+      router.push("/login");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("listings")
+      .select("id, title, price, currency, city, status, created_at")
+      .eq("seller_id", userData.user.id)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      setError(error.message);
+    } else {
+      setListings(data || []);
+    }
+
+    setLoading(false);
+  }
+
+  const activeCount = listings.filter(
+    (item) => item.status === "active"
+  ).length;
+
+  const pendingCount = listings.filter(
+    (item) => item.status === "pending"
+  ).length;
+
+  const rejectedCount = listings.filter(
+    (item) => item.status === "rejected"
+  ).length;
+
+  return (
+    <main style={{ maxWidth: "1000px", margin: "auto", padding: "20px" }}>
+      <h1>Seller Dashboard</h1>
+
+      <p>Manage your products and marketplace activity.</p>
+
+      <p>
+        <Link href="/">← Back to Home</Link>
+      </p>
+
+      <hr />
+
+      <h2>Overview</h2>
+
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+        gap: "12px",
+        margin: "20px 0"
+      }}>
+        <div style={{ background: "#e0f2fe", padding: "15px", borderRadius: "8px" }}>
+          <h3>{listings.length}</h3>
+          <p>Total Listings</p>
+        </div>
+
+        <div style={{ background: "#dcfce7", padding: "15px", borderRadius: "8px" }}>
+          <h3>{activeCount}</h3>
+          <p>Active</p>
+        </div>
+
+        <div style={{ background: "#fef3c7", padding: "15px", borderRadius: "8px" }}>
+          <h3>{pendingCount}</h3>
+          <p>Pending</p>
+        </div>
+
+        <div style={{ background: "#fee2e2", padding: "15px", borderRadius: "8px" }}>
+          <h3>{rejectedCount}</h3>
+          <p>Rejected</p>
+        </div>
+      </div>
+
+      <Link href="/listings/new">
+        <button style={{ padding: "12px 18px", cursor: "pointer" }}>
+          + Add New Product
+        </button>
+      </Link>
+
+      <hr style={{ margin: "25px 0" }} />
+
+      <h2>My Listings</h2>
+
+      {loading && <p>Loading your products...</p>}
+
+      {error && (
+        <p style={{ color: "red" }}>Error: {error}</p>
+      )}
+
+      {!loading && !error && listings.length === 0 && (
+        <p>You have not posted any products yet.</p>
+      )}
+
+      {listings.map((item) => (
+        <div
+          key={item.id}
+          style={{
+            border: "1px solid #ddd",
+            borderRadius: "8px",
+            padding: "15px",
+            marginBottom: "12px"
+          }}
+        >
+          <h3>{item.title}</h3>
+
+          <p>
+            Price: {item.price} {item.currency || "ETB"}
+          </p>
+
+          <p>City: {item.city || "Not provided"}</p>
+
+          <p>
+            Status: <strong>{item.status}</strong>
+          </p>
+
+          <Link href={`/product/${item.id}`}>
+            View Product
+          </Link>
+        </div>
+      ))}
+
+      <button
+        onClick={loadDashboard}
+        style={{ padding: "10px 15px", marginTop: "15px" }}
+      >
+        Refresh Dashboard
+      </button>
+    </main>
+  );
+}
