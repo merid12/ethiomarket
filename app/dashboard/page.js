@@ -12,6 +12,7 @@ export default function DashboardPage() {
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     loadDashboard();
@@ -26,6 +27,7 @@ export default function DashboardPage() {
 
     if (authError || !userData.user) {
       router.push("/login");
+      setLoading(false);
       return;
     }
 
@@ -42,6 +44,43 @@ export default function DashboardPage() {
     }
 
     setLoading(false);
+  }
+
+  async function deleteProduct(item) {
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete "${item.title}"?`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(item.id);
+    setError("");
+
+    const { data: userData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !userData.user) {
+      setError("Please log in again.");
+      setDeletingId(null);
+      return;
+    }
+
+    const { error: deleteError } = await supabase
+      .from("listings")
+      .delete()
+      .eq("id", item.id)
+      .eq("seller_id", userData.user.id);
+
+    if (deleteError) {
+      setError(deleteError.message);
+    } else {
+      setListings((current) =>
+        current.filter((listing) => listing.id !== item.id)
+      );
+      alert("Product deleted successfully!");
+    }
+
+    setDeletingId(null);
   }
 
   const activeCount = listings.filter(
@@ -202,13 +241,29 @@ export default function DashboardPage() {
             >
               Edit Product
             </Link>
+
+            <button
+              onClick={() => deleteProduct(item)}
+              disabled={deletingId === item.id}
+              style={{
+                padding: "8px 15px",
+                background: "#dc2626",
+                color: "white",
+                border: "none",
+                borderRadius: "6px",
+                cursor: "pointer",
+                opacity: deletingId === item.id ? 0.6 : 1
+              }}
+            >
+              {deletingId === item.id ? "Deleting..." : "Delete Product"}
+            </button>
           </div>
         </div>
       ))}
 
       <button
         onClick={loadDashboard}
-        disabled={loading}
+        disabled={loading || deletingId !== null}
         style={{
           padding: "10px 15px",
           marginTop: "15px",
