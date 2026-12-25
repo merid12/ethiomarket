@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase } from "../lib/supabase";
 
 export default function Home() {
@@ -48,7 +49,7 @@ export default function Home() {
   }, []);
 
   const filteredListings = listings.filter((item) =>
-    `${item.title} ${item.city}`
+    `${item.title} ${item.city || ""}`
       .toLowerCase()
       .includes(search.toLowerCase())
   );
@@ -159,49 +160,67 @@ export default function Home() {
             gap: "20px"
           }}>
             {filteredListings.map((item) => (
-              <div key={item.id} style={{
-                background: "white",
-                borderRadius: "12px",
-                overflow: "hidden",
-                boxShadow: "0 2px 8px #00000010"
-              }}>
-                {item.listing_images?.[0]?.image_url ? (
-                  <img
-                    src={item.listing_images[0].image_url}
-                    alt={item.title}
-                    style={{
-                      width: "100%",
+              <Link
+                key={item.id}
+                href={`/product/${item.id}`}
+                style={{
+                  textDecoration: "none",
+                  color: "inherit"
+                }}
+              >
+                <div style={{
+                  background: "white",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 2px 8px #00000010",
+                  cursor: "pointer",
+                  height: "100%"
+                }}>
+                  {item.listing_images?.[0]?.image_url ? (
+                    <img
+                      src={item.listing_images[0].image_url}
+                      alt={item.title}
+                      style={{
+                        width: "100%",
+                        height: "190px",
+                        objectFit: "cover"
+                      }}
+                    />
+                  ) : (
+                    <div style={{
                       height: "190px",
-                      objectFit: "cover"
-                    }}
-                  />
-                ) : (
-                  <div style={{
-                    height: "190px",
-                    display: "grid",
-                    placeItems: "center",
-                    background: "#e1eee7"
-                  }}>
-                    No product photo
+                      display: "grid",
+                      placeItems: "center",
+                      background: "#e1eee7"
+                    }}>
+                      No product photo
+                    </div>
+                  )}
+
+                  <div style={{ padding: "15px" }}>
+                    <h3>{item.title}</h3>
+
+                    <p style={{
+                      color: "#16804a",
+                      fontWeight: "bold",
+                      fontSize: "19px"
+                    }}>
+                      {Number(item.price).toLocaleString()} {item.currency}
+                    </p>
+
+                    <p>📍 {item.city}</p>
+
+                    <p>{item.description}</p>
+
+                    <p style={{
+                      color: "#15803d",
+                      fontWeight: "bold"
+                    }}>
+                      View Details →
+                    </p>
                   </div>
-                )}
-
-                <div style={{ padding: "15px" }}>
-                  <h3>{item.title}</h3>
-
-                  <p style={{
-                    color: "#16804a",
-                    fontWeight: "bold",
-                    fontSize: "19px"
-                  }}>
-                    {Number(item.price).toLocaleString()} {item.currency}
-                  </p>
-
-                  <p>📍 {item.city}</p>
-
-                  <p>{item.description}</p>
                 </div>
-              </div>
+              </Link>
             ))}
           </div>
         )}
