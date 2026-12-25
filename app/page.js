@@ -6,22 +6,28 @@ import Link from "next/link";
 import { supabase } from "../lib/supabase";
 
 export default function Home() {
-  const categories = [
-    "Real Estate",
-    "Cars & Vehicles",
-    "Phones & Electronics",
-    "Home & Furniture",
-    "Fashion",
-    "Other Products"
-  ];
-
+  const [categories, setCategories] = useState([]);
   const [listings, setListings] = useState([]);
   const [search, setSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
+    async function loadCategories() {
+      const { data, error } = await supabase
+        .from("categories")
+        .select("*");
+
+      if (error) {
+        console.error("Loading categories failed:", error.message);
+        return;
+      }
+
+      setCategories(data || []);
+    }
+
     async function loadListings() {
       const { data, error } = await supabase
         .from("listings")
@@ -59,6 +65,7 @@ export default function Home() {
       }
     }
 
+    loadCategories();
     loadListings();
     checkUser();
 
@@ -109,11 +116,26 @@ export default function Home() {
     }
   }
 
-  const filteredListings = listings.filter((item) =>
-    `${item.title} ${item.city || ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  const filteredListings = listings.filter((item) => {
+    const matchesSearch =
+      `${item.title} ${item.city || ""}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+
+    const matchesCategory =
+      selectedCategory === "all" ||
+      item.category_id === selectedCategory;
+
+    return matchesSearch && matchesCategory;
+  });
+
+  function selectCategory(categoryId) {
+    setSelectedCategory(categoryId);
+
+    document.getElementById("products")?.scrollIntoView({
+      behavior: "smooth"
+    });
+  }
 
   return (
     <main style={{
@@ -259,27 +281,53 @@ export default function Home() {
           gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
           gap: "15px"
         }}>
+
+          <button
+            onClick={() => selectCategory("all")}
+            style={{
+              ...categoryStyle,
+              background: selectedCategory === "all" ? "#123b2c" : "white",
+              color: selectedCategory === "all" ? "white" : "#172033"
+            }}
+          >
+            All Categories
+          </button>
+
           {categories.map((category) => (
-            <div key={category} style={{
-              background: "white",
-              padding: "25px 12px",
-              borderRadius: "10px",
-              textAlign: "center",
-              boxShadow: "0 2px 8px #00000010"
-            }}>
-              {category}
-            </div>
+            <button
+              key={category.id}
+              onClick={() => selectCategory(category.id)}
+              style={{
+                ...categoryStyle,
+                background:
+                  selectedCategory === category.id
+                    ? "#123b2c"
+                    : "white",
+                color:
+                  selectedCategory === category.id
+                    ? "white"
+                    : "#172033"
+              }}
+            >
+              {category.name}
+            </button>
           ))}
         </div>
       </section>
 
       <section id="products" style={{ padding: "30px 20px" }}>
-        <h2>Latest Products</h2>
+        <h2>
+          {selectedCategory === "all"
+            ? "Latest Products"
+            : categories.find(
+                (category) => category.id === selectedCategory
+              )?.name || "Selected Category"}
+        </h2>
 
         {loading ? (
           <p>Loading products...</p>
         ) : filteredListings.length === 0 ? (
-          <p>No approved products found yet.</p>
+          <p>No products found in this category.</p>
         ) : (
           <div style={{
             display: "grid",
@@ -393,4 +441,15 @@ const navLink = {
   margin: "5px",
   textDecoration: "none",
   fontSize: "14px"
+};
+
+const categoryStyle = {
+  padding: "25px 12px",
+  border: "none",
+  borderRadius: "10px",
+  textAlign: "center",
+  boxShadow: "0 2px 8px #00000010",
+  cursor: "pointer",
+  fontSize: "14px",
+  fontWeight: "bold"
 };
