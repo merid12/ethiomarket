@@ -3,11 +3,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
 export default function ProductDetailsPage() {
   const params = useParams();
+  const router = useRouter();
   const id = params.id;
 
   const [product, setProduct] = useState(null);
@@ -19,6 +20,10 @@ export default function ProductDetailsPage() {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [inquiryStatus, setInquiryStatus] = useState("");
+
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
+  const [favoriteStatus, setFavoriteStatus] = useState("");
 
   useEffect(() => {
     async function loadProduct() {
@@ -73,11 +78,84 @@ export default function ProductDetailsPage() {
         setSeller(sellerData);
       }
 
+      // Check whether current user saved this product
+      const { data: userData } = await supabase.auth.getUser();
+
+      if (userData?.user) {
+        const { data: favoriteData, error: favoriteError } =
+          await supabase
+            .from("favorites")
+            .select("id")
+            .eq("user_id", userData.user.id)
+            .eq("listing_id", id)
+            .maybeSingle();
+
+        if (favoriteError) {
+          console.error("Favorite check error:", favoriteError.message);
+        } else {
+          setIsFavorite(!!favoriteData);
+        }
+      }
+
       setLoading(false);
     }
 
     if (id) loadProduct();
   }, [id]);
+
+  // Add or remove Favorite
+  async function handleFavorite() {
+    setFavoriteStatus("");
+
+    setFavoriteLoading(true);
+
+    try {
+      const { data: userData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !userData.user) {
+        setFavoriteStatus("Please log in to save favorites.");
+        setFavoriteLoading(false);
+        return;
+      }
+
+      const userId = userData.user.id;
+
+      if (isFavorite) {
+        const { error: deleteError } = await supabase
+          .from("favorites")
+          .delete()
+          .eq("user_id", userId)
+          .eq("listing_id", product.id);
+
+        if (deleteError) {
+          throw deleteError;
+        }
+
+        setIsFavorite(false);
+        setFavoriteStatus("Removed from Favorites.");
+      } else {
+        const { error: insertError } = await supabase
+          .from("favorites")
+          .insert({
+            user_id: userId,
+            listing_id: product.id
+          });
+
+        if (insertError) {
+          throw insertError;
+        }
+
+        setIsFavorite(true);
+        setFavoriteStatus("Added to Favorites successfully!");
+      }
+    } catch (err) {
+      console.error("Favorite error:", err);
+      setFavoriteStatus("Error: " + err.message);
+    } finally {
+      setFavoriteLoading(false);
+    }
+  }
 
   // Contact Seller
   async function handleContactSeller(e) {
@@ -124,23 +202,16 @@ export default function ProductDetailsPage() {
 
       if (inquiryError) {
         console.error("Inquiry error:", inquiryError);
-
-        setInquiryStatus(
-          "Error: " + inquiryError.message
-        );
+        setInquiryStatus("Error: " + inquiryError.message);
       } else {
         setInquiryStatus(
           "Your inquiry was sent successfully!"
         );
-
         setMessage("");
       }
     } catch (err) {
       console.error("Unexpected inquiry error:", err);
-
-      setInquiryStatus(
-        "Unexpected error: " + err.message
-      );
+      setInquiryStatus("Unexpected error: " + err.message);
     } finally {
       setSending(false);
     }
@@ -228,6 +299,44 @@ export default function ProductDetailsPage() {
             📍 Location: {product.city || "Not specified"}
           </p>
 
+          {/* Favorites Button */}
+          <button
+            onClick={handleFavorite}
+            disabled={favoriteLoading}
+            style={{
+              width: "100%",
+              padding: 13,
+              marginTop: 10,
+              background: isFavorite ? "#fee2e2" : "#f3f4f6",
+              color: isFavorite ? "#dc2626" : "#172033",
+              border: "1px solid #d1d5db",
+              borderRadius: 8,
+              fontSize: 16,
+              fontWeight: "bold",
+              cursor: favoriteLoading ? "not-allowed" : "pointer"
+            }}
+          >
+            {favoriteLoading
+              ? "Please wait..."
+              : isFavorite
+                ? "❤️ Remove from Favorites"
+                : "♡ Add to Favorites"}
+          </button>
+
+          {favoriteStatus && (
+            <p style={{
+              marginTop: 10,
+              color: favoriteStatus.includes("successfully") ||
+                favoriteStatus.includes("Removed")
+                ? "#15803d"
+                : "#dc2626",
+              fontWeight: "bold",
+              overflowWrap: "anywhere"
+            }}>
+              {favoriteStatus}
+            </p>
+          )}
+
           <hr />
 
           <h3>Product Description</h3>
@@ -282,10 +391,7 @@ export default function ProductDetailsPage() {
                 {seller?.display_name || "Seller"}
               </h3>
 
-              <p style={{
-                margin: 0,
-                color: "#666"
-              }}>
+              <p style={{ margin: 0, color: "#666" }}>
                 📍 {seller?.city || "City not provided"}
               </p>
             </div>
