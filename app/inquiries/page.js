@@ -94,7 +94,7 @@ export default function InquiriesPage() {
 
       {error && (
         <div style={{
-          background: "#fee2e2", I 
+          background: "#fee2e2", 
           color: "#991b1b",
           padding: "12px",
           borderRadius: "8px"
