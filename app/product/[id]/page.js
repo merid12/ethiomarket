@@ -40,6 +40,7 @@ export default function ProductDetailsPage() {
         .single();
 
       if (productError) {
+        console.error("Product error:", productError.message);
         setError("Product not found or unavailable.");
         setLoading(false);
         return;
@@ -47,6 +48,7 @@ export default function ProductDetailsPage() {
 
       setProduct(data);
 
+      // Load product images
       const { data: imageData, error: imageError } = await supabase
         .from("listing_images")
         .select("id, image_url")
@@ -58,6 +60,7 @@ export default function ProductDetailsPage() {
         setImages(imageData || []);
       }
 
+      // Load seller profile
       const { data: sellerData, error: sellerError } = await supabase
         .from("profiles")
         .select("display_name, city, avatar_url")
@@ -76,6 +79,7 @@ export default function ProductDetailsPage() {
     if (id) loadProduct();
   }, [id]);
 
+  // Contact Seller
   async function handleContactSeller(e) {
     e.preventDefault();
     setInquiryStatus("");
@@ -87,38 +91,59 @@ export default function ProductDetailsPage() {
 
     setSending(true);
 
-    const { data: userData, error: authError } =
-      await supabase.auth.getUser();
+    try {
+      const { data: userData, error: authError } =
+        await supabase.auth.getUser();
 
-    if (authError || !userData.user) {
-      setInquiryStatus("Please log in before contacting the seller.");
+      if (authError) {
+        setInquiryStatus("Authentication error: " + authError.message);
+        return;
+      }
+
+      if (!userData.user) {
+        setInquiryStatus(
+          "Please log in before contacting the seller."
+        );
+        return;
+      }
+
+      if (userData.user.id === product.seller_id) {
+        setInquiryStatus(
+          "You cannot contact yourself about your own listing."
+        );
+        return;
+      }
+
+      const { error: inquiryError } = await supabase
+        .from("inquiries")
+        .insert({
+          listing_id: product.id,
+          buyer_id: userData.user.id,
+          message: message.trim()
+        });
+
+      if (inquiryError) {
+        console.error("Inquiry error:", inquiryError);
+
+        setInquiryStatus(
+          "Error: " + inquiryError.message
+        );
+      } else {
+        setInquiryStatus(
+          "Your inquiry was sent successfully!"
+        );
+
+        setMessage("");
+      }
+    } catch (err) {
+      console.error("Unexpected inquiry error:", err);
+
+      setInquiryStatus(
+        "Unexpected error: " + err.message
+      );
+    } finally {
       setSending(false);
-      return;
     }
-
-    if (userData.user.id === product.seller_id) {
-      setInquiryStatus("You cannot contact yourself about your own listing.");
-      setSending(false);
-      return;
-    }
-
-    const { error: inquiryError } = await supabase
-      .from("inquiries")
-      .insert({
-        listing_id: product.id,
-        buyer_id: userData.user.id,
-        message: message.trim()
-      });
-
-    if (inquiryError) {
-      console.error("Inquiry error:", inquiryError.message);
-      setInquiryStatus("Unable to send your inquiry. Please try again.");
-    } else {
-      setInquiryStatus("Your inquiry was sent successfully!");
-      setMessage("");
-    }
-
-    setSending(false);
   }
 
   if (loading) {
@@ -257,7 +282,10 @@ export default function ProductDetailsPage() {
                 {seller?.display_name || "Seller"}
               </h3>
 
-              <p style={{ margin: 0, color: "#666" }}>
+              <p style={{
+                margin: 0,
+                color: "#666"
+              }}>
                 📍 {seller?.city || "City not provided"}
               </p>
             </div>
@@ -321,7 +349,8 @@ export default function ProductDetailsPage() {
                 color: inquiryStatus.includes("successfully")
                   ? "#15803d"
                   : "#dc2626",
-                fontWeight: "bold"
+                fontWeight: "bold",
+                overflowWrap: "anywhere"
               }}>
                 {inquiryStatus}
               </p>
