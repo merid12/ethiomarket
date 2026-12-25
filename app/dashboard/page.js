@@ -57,7 +57,11 @@ export default function DashboardPage() {
   ).length;
 
   return (
-    <main style={{ maxWidth: "1000px", margin: "auto", padding: "20px" }}>
+    <main style={{
+      maxWidth: "1000px",
+      margin: "auto",
+      padding: "20px"
+    }}>
       <h1>Seller Dashboard</h1>
 
       <p>Manage your products and marketplace activity.</p>
@@ -76,31 +80,55 @@ export default function DashboardPage() {
         gap: "12px",
         margin: "20px 0"
       }}>
-        <div style={{ background: "#e0f2fe", padding: "15px", borderRadius: "8px" }}>
+        <div style={{
+          background: "#e0f2fe",
+          padding: "15px",
+          borderRadius: "8px"
+        }}>
           <h3>{listings.length}</h3>
           <p>Total Listings</p>
         </div>
 
-        <div style={{ background: "#dcfce7", padding: "15px", borderRadius: "8px" }}>
+        <div style={{
+          background: "#dcfce7",
+          padding: "15px",
+          borderRadius: "8px"
+        }}>
           <h3>{activeCount}</h3>
           <p>Active</p>
         </div>
 
-        <div style={{ background: "#fef3c7", padding: "15px", borderRadius: "8px" }}>
+        <div style={{
+          background: "#fef3c7",
+          padding: "15px",
+          borderRadius: "8px"
+        }}>
           <h3>{pendingCount}</h3>
           <p>Pending</p>
         </div>
 
-        <div style={{ background: "#fee2e2", padding: "15px", borderRadius: "8px" }}>
+        <div style={{
+          background: "#fee2e2",
+          padding: "15px",
+          borderRadius: "8px"
+        }}>
           <h3>{rejectedCount}</h3>
           <p>Rejected</p>
         </div>
       </div>
 
-      <Link href="/listings/new">
-        <button style={{ padding: "12px 18px", cursor: "pointer" }}>
-          + Add New Product
-        </button>
+      <Link
+        href="/listings/new"
+        style={{
+          display: "inline-block",
+          padding: "12px 18px",
+          background: "#166534",
+          color: "white",
+          borderRadius: "6px",
+          textDecoration: "none"
+        }}
+      >
+        + Add New Product
       </Link>
 
       <hr style={{ margin: "25px 0" }} />
@@ -110,7 +138,9 @@ export default function DashboardPage() {
       {loading && <p>Loading your products...</p>}
 
       {error && (
-        <p style={{ color: "red" }}>Error: {error}</p>
+        <p style={{ color: "red" }}>
+          Error: {error}
+        </p>
       )}
 
       {!loading && !error && listings.length === 0 && (
@@ -133,23 +163,59 @@ export default function DashboardPage() {
             Price: {item.price} {item.currency || "ETB"}
           </p>
 
-          <p>City: {item.city || "Not provided"}</p>
+          <p>
+            City: {item.city || "Not provided"}
+          </p>
 
           <p>
             Status: <strong>{item.status}</strong>
           </p>
 
-          <Link href={`/product/${item.id}`}>
-            View Product
-          </Link>
+          <div style={{
+            display: "flex",
+            gap: "12px",
+            flexWrap: "wrap",
+            marginTop: "12px"
+          }}>
+            <Link
+              href={`/product/${item.id}`}
+              style={{
+                padding: "8px 15px",
+                background: "#e5e7eb",
+                color: "#111827",
+                borderRadius: "6px",
+                textDecoration: "none"
+              }}
+            >
+              View Product
+            </Link>
+
+            <Link
+              href={`/listings/edit/${item.id}`}
+              style={{
+                padding: "8px 15px",
+                background: "#2563eb",
+                color: "white",
+                borderRadius: "6px",
+                textDecoration: "none"
+              }}
+            >
+              Edit Product
+            </Link>
+          </div>
         </div>
       ))}
 
       <button
         onClick={loadDashboard}
-        style={{ padding: "10px 15px", marginTop: "15px" }}
+        disabled={loading}
+        style={{
+          padding: "10px 15px",
+          marginTop: "15px",
+          cursor: "pointer"
+        }}
       >
-        Refresh Dashboard
+        {loading ? "Refreshing..." : "Refresh Dashboard"}
       </button>
     </main>
   );
