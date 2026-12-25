@@ -9,6 +9,7 @@ export default function BuyerInboxPage() {
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [newRepliesCount, setNewRepliesCount] = useState(0);
 
   useEffect(() => {
     loadMyInquiries();
@@ -17,6 +18,7 @@ export default function BuyerInboxPage() {
   async function loadMyInquiries() {
     setLoading(true);
     setError("");
+    setNewRepliesCount(0);
 
     try {
       const {
@@ -39,6 +41,7 @@ export default function BuyerInboxPage() {
           created_at,
           seller_reply,
           replied_at,
+          buyer_read_at,
           listing:listings!inquiries_listing_id_fkey (
             id,
             title,
@@ -52,7 +55,36 @@ export default function BuyerInboxPage() {
 
       if (error) throw error;
 
-      setInquiries(data || []);
+      const messages = data || [];
+
+      const unreadReplies = messages.filter(
+        (item) => item.seller_reply && !item.buyer_read_at
+      );
+
+      setNewRepliesCount(unreadReplies.length);
+
+      setInquiries(messages);
+
+      if (unreadReplies.length > 0) {
+        const unreadIds = unreadReplies.map((item) => item.id);
+        const readTime = new Date().toISOString();
+
+        const { error: updateError } = await supabase
+          .from("inquiries")
+          .update({ buyer_read_at: readTime })
+          .in("id", unreadIds)
+          .is("buyer_read_at", null);
+
+        if (updateError) throw updateError;
+
+        setInquiries((current) =>
+          current.map((item) =>
+            unreadIds.includes(item.id)
+              ? { ...item, buyer_read_at: readTime }
+              : item
+          )
+        );
+      }
 
     } catch (err) {
       console.error("Buyer inbox error:", err);
@@ -70,9 +102,7 @@ export default function BuyerInboxPage() {
     }}>
       <h1>My Messages</h1>
 
-      <p>
-        View your messages and replies from sellers.
-      </p>
+      <p>View your messages and replies from sellers.</p>
 
       <Link href="/">← Back to Home</Link>
 
@@ -85,23 +115,33 @@ export default function BuyerInboxPage() {
           background: "#fee2e2",
           color: "#991b1b",
           padding: "12px",
-          borderRadius: "8px"
+          borderRadius: "8px",
+          marginBottom: "15px"
         }}>
           {error}
         </div>
       )}
 
-      {!loading && !error && inquiries.length === 0 && (
+      {!loading && !error && newRepliesCount > 0 && (
         <div style={{
-          padding: "25px",
-          background: "#f3f4f6",
-          borderRadius: "10px"
+          background: "#dcfce7",
+          color: "#166534",
+          padding: "15px",
+          borderRadius: "8px",
+          marginBottom: "20px"
         }}>
-          <h3>No messages yet</h3>
-          <p>
-            Messages you send to sellers will appear here.
+          <strong>
+            You have {newRepliesCount} new seller
+            {newRepliesCount > 1 ? " replies" : " reply"}!
+          </strong>
+          <p style={{ marginBottom: 0 }}>
+            These replies are now marked as read.
           </p>
         </div>
+      )}
+
+      {!loading && !error && inquiries.length === 0 && (
+        <p>You have not sent any inquiries yet.</p>
       )}
 
       {!loading && inquiries.map((item) => (
@@ -109,9 +149,9 @@ export default function BuyerInboxPage() {
           key={item.id}
           style={{
             border: "1px solid #ddd",
-            borderRadius: "10px",
             padding: "18px",
-            marginBottom: "16px"
+            borderRadius: "10px",
+            marginTop: "18px"
           }}
         >
           <h3>{item.listing?.title || "Product"}</h3>
@@ -121,67 +161,70 @@ export default function BuyerInboxPage() {
             {item.listing?.city || "Not provided"}
           </p>
 
-          <p><strong>Your Message:</strong></p>
-
-          <p style={{
-            background: "#f9fafb",
-            padding: "12px",
-            borderRadius: "8px"
-          }}>
-            {item.message}
+          <p>
+            <strong>Your Message:</strong>
           </p>
+
+          <p>{item.message}</p>
 
           <small>
             Sent: {new Date(item.created_at).toLocaleString()}
           </small>
 
-          <hr style={{ margin: "18px 0" }} />
-
           {item.seller_reply ? (
             <div style={{
-              background: "#ecfdf5",
-              padding: "14px",
-              borderRadius: "8px"
+              background: "#f0fdf4",
+              padding: "15px",
+              borderRadius: "8px",
+              marginTop: "15px"
             }}>
               <h4>Seller's Reply</h4>
 
               <p>{item.seller_reply}</p>
 
               <small>
-                Replied: {item.replied_at
+                Replied:{" "}
+                {item.replied_at
                   ? new Date(item.replied_at).toLocaleString()
                   : "Date unavailable"}
               </small>
+
+              <p style={{
+                color: "#15803d",
+                fontWeight: "bold",
+                marginBottom: 0
+              }}>
+                ✓ Read
+              </p>
             </div>
           ) : (
             <div style={{
-              background: "#fff7ed",
-              padding: "14px",
-              borderRadius: "8px"
+              background: "#fef3c7",
+              padding: "12px",
+              borderRadius: "8px",
+              marginTop: "15px"
             }}>
-              <strong>Waiting for seller's reply</strong>
-              <p>The seller has not replied yet.</p>
+              Waiting for seller's reply
             </div>
           )}
 
-          {item.listing?.id && (
-            <p style={{ marginTop: "15px" }}>
-              <Link href={`/product/${item.listing.id}`}>
-                View Product
-              </Link>
-            </p>
-          )}
+          <p style={{ marginTop: "15px" }}>
+            <Link href={`/product/${item.listing?.id}`}>
+              View Product
+            </Link>
+          </p>
         </div>
       ))}
 
       <button
         onClick={loadMyInquiries}
         style={{
+          marginTop: "20px",
           padding: "12px 20px",
-          background: "#166534",
+          background: "#2563eb",
           color: "white",
           border: "none",
-          borderRadius: "8px",
+          borderRadius: "6px",
           cursor: "pointer"
         }}
       >
@@ -190,4 +233,3 @@ export default function BuyerInboxPage() {
     </main>
   );
 }
-
