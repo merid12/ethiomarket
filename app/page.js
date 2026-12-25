@@ -19,6 +19,7 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     async function loadListings() {
@@ -52,6 +53,10 @@ export default function Home() {
       } = await supabase.auth.getUser();
 
       setUser(user);
+
+      if (user) {
+        loadUnreadMessages(user.id);
+      }
     }
 
     loadListings();
@@ -60,13 +65,37 @@ export default function Home() {
     const {
       data: { subscription }
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user || null);
+      const currentUser = session?.user || null;
+
+      setUser(currentUser);
+
+      if (currentUser) {
+        loadUnreadMessages(currentUser.id);
+      } else {
+        setUnreadCount(0);
+      }
     });
 
     return () => {
       subscription.unsubscribe();
     };
   }, []);
+
+  async function loadUnreadMessages(userId) {
+    const { count, error } = await supabase
+      .from("inquiries")
+      .select("id", { count: "exact", head: true })
+      .eq("buyer_id", userId)
+      .not("seller_reply", "is", null)
+      .is("buyer_read_at", null);
+
+    if (error) {
+      console.error("Unread messages error:", error.message);
+      return;
+    }
+
+    setUnreadCount(count || 0);
+  }
 
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
@@ -75,6 +104,7 @@ export default function Home() {
       alert(error.message);
     } else {
       setUser(null);
+      setUnreadCount(0);
       window.location.href = "/";
     }
   }
@@ -117,6 +147,19 @@ export default function Home() {
             <>
               <Link href="/my-inquiries" style={navLink}>
                 My Messages
+                {unreadCount > 0 && (
+                  <span style={{
+                    background: "#dc2626",
+                    color: "white",
+                    borderRadius: "50%",
+                    padding: "3px 8px",
+                    marginLeft: "6px",
+                    fontSize: "12px",
+                    fontWeight: "bold"
+                  }}>
+                    {unreadCount}
+                  </span>
+                )}
               </Link>
 
               <Link href="/inquiries" style={navLink}>
