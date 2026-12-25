@@ -26,7 +26,7 @@ export default function InquiriesPage() {
     try {
       const {
         data: { user },
-        error: userError,
+        error: userError
       } = await supabase.auth.getUser();
 
       if (userError) throw userError;
@@ -36,6 +36,8 @@ export default function InquiriesPage() {
         return;
       }
 
+      // Load inquiries and their associated listings.
+      // Filter directly by the logged-in seller's ID.
       const { data, error } = await supabase
         .from("inquiries")
         .select(`
@@ -45,7 +47,7 @@ export default function InquiriesPage() {
           seller_reply,
           replied_at,
           seller_read_at,
-          listing:listings!inquiries_listing_id_fkey (
+          listing:listings!inner (
             id,
             title,
             seller_id,
@@ -56,20 +58,21 @@ export default function InquiriesPage() {
             city
           )
         `)
+        .eq("listing.seller_id", user.id)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
-      const sellerInquiries = (data || []).filter(
-        (item) => item.listing?.seller_id === user.id
-      );
+      const sellerInquiries = data || [];
 
+      // Identify unread buyer inquiries.
       const unreadInquiries = sellerInquiries.filter(
         (item) => !item.seller_read_at
       );
 
       setNewInquiriesCount(unreadInquiries.length);
 
+      // Mark unread inquiries as read.
       if (unreadInquiries.length > 0) {
         const readTime = new Date().toISOString();
 
@@ -85,15 +88,17 @@ export default function InquiriesPage() {
 
         if (readError) throw readError;
 
-        unreadInquiries.forEach((item) => {
-          item.seller_read_at = readTime;
+        sellerInquiries.forEach((item) => {
+          if (unreadIds.includes(item.id)) {
+            item.seller_read_at = readTime;
+          }
         });
       }
 
       setInquiries(sellerInquiries);
 
     } catch (err) {
-      console.error("Inbox error:", err);
+      console.error("Seller Inbox error:", err);
       setError(err.message || "Unable to load inquiries.");
     } finally {
       setLoading(false);
@@ -164,7 +169,8 @@ export default function InquiriesPage() {
     <main style={{
       maxWidth: "900px",
       margin: "30px auto",
-      padding: "20px"
+      padding: "20px",
+      fontFamily: "Arial, sans-serif"
     }}>
       <h1>Seller Inbox</h1>
 
@@ -183,7 +189,8 @@ export default function InquiriesPage() {
           background: "#fee2e2",
           color: "#991b1b",
           padding: "12px",
-          borderRadius: "8px"
+          borderRadius: "8px",
+          marginBottom: "15px"
         }}>
           {error}
         </div>
@@ -274,7 +281,9 @@ export default function InquiriesPage() {
               borderRadius: "8px"
             }}>
               <h4>Seller's Reply</h4>
+
               <p>{item.seller_reply}</p>
+
               <small>
                 Replied: {item.replied_at
                   ? new Date(item.replied_at).toLocaleString()
@@ -317,7 +326,9 @@ export default function InquiriesPage() {
                   cursor: "pointer"
                 }}
               >
-                {sendingId === item.id ? "Sending..." : "Send Reply"}
+                {sendingId === item.id
+                  ? "Sending..."
+                  : "Send Reply"}
               </button>
             </>
           )}
@@ -336,6 +347,7 @@ export default function InquiriesPage() {
 
       <button
         onClick={loadInquiries}
+        disabled={loading}
         style={{
           padding: "12px 20px",
           background: "#166534",
@@ -345,7 +357,7 @@ export default function InquiriesPage() {
           cursor: "pointer"
         }}
       >
-        Refresh Inbox
+        {loading ? "Loading..." : "Refresh Inbox"}
       </button>
     </main>
   );
