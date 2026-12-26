@@ -7,6 +7,12 @@ import { supabase } from "../../lib/supabase";
 const FEE = 100;
 const BUCKET = "featured-payment-proofs";
 
+const BANK_DETAILS = {
+  bank: "Commercial Bank of Ethiopia (CBE)",
+  accountName: "Merhun filpos hirpo",
+  accountNumber: "1000220236807",
+};
+
 function getLocalDate(days = 0) {
   const date = new Date();
   date.setDate(date.getDate() + days);
@@ -165,10 +171,7 @@ export default function FeaturedRequestPage() {
       return;
     }
 
-    if (
-      !startDate ||
-      startDate < getLocalDate(1)
-    ) {
+    if (!startDate || startDate < getLocalDate(1)) {
       setError("Choose a valid start date from tomorrow onward.");
       return;
     }
@@ -276,15 +279,11 @@ export default function FeaturedRequestPage() {
       </section>
 
       {error && (
-        <p style={styles.error}>
-          {error}
-        </p>
+        <p style={styles.error}>{error}</p>
       )}
 
       {message && (
-        <p style={styles.success}>
-          {message}
-        </p>
+        <p style={styles.success}>{message}</p>
       )}
 
       <button
@@ -356,6 +355,54 @@ export default function FeaturedRequestPage() {
           readOnly
           style={styles.input}
         />
+
+        <section style={styles.bankBox}>
+          <h2 style={styles.bankTitle}>
+            Payment Instructions
+          </h2>
+
+          <p>
+            Please transfer <strong>100 ETB</strong> to the
+            following bank account.
+          </p>
+
+          <div style={styles.bankRow}>
+            <strong>Bank Name</strong>
+            <span>{BANK_DETAILS.bank}</span>
+          </div>
+
+          <div style={styles.bankRow}>
+            <strong>Account Holder</strong>
+            <span>{BANK_DETAILS.accountName}</span>
+          </div>
+
+          <div style={styles.bankRow}>
+            <strong>Account Number</strong>
+            <span style={styles.accountNumber}>
+              {BANK_DETAILS.accountNumber}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            style={styles.copyButton}
+            onClick={() => {
+              navigator.clipboard.writeText(
+                BANK_DETAILS.accountNumber
+              );
+              setMessage("Account number copied.");
+              setError("");
+            }}
+          >
+            Copy Account Number
+          </button>
+
+          <p style={styles.bankNote}>
+            After making the transfer, upload your payment
+            receipt below. Your request will remain pending
+            until the administrator reviews it.
+          </p>
+        </section>
 
         <label style={styles.label}>
           Upload Payment Proof
@@ -451,6 +498,52 @@ const styles = {
     borderRadius: "10px",
     textAlign: "center",
     margin: "20px 0",
+  },
+
+  bankBox: {
+    background: "#f0f7ff",
+    border: "1px solid #c9dff5",
+    padding: "18px",
+    borderRadius: "10px",
+    marginTop: "15px",
+    marginBottom: "10px",
+  },
+
+  bankTitle: {
+    marginTop: "0",
+    color: "#1769aa",
+  },
+
+  bankRow: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "5px",
+    padding: "10px 0",
+    borderBottom: "1px solid #d5e3f0",
+  },
+
+  accountNumber: {
+    fontSize: "20px",
+    fontWeight: "bold",
+    letterSpacing: "1px",
+    color: "#123d66",
+  },
+
+  copyButton: {
+    padding: "10px 14px",
+    background: "#1769aa",
+    color: "white",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+    marginTop: "12px",
+  },
+
+  bankNote: {
+    color: "#555",
+    fontSize: "13px",
+    lineHeight: "1.5",
+    marginBottom: "0",
   },
 
   form: {
