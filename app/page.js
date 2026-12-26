@@ -14,6 +14,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [featuredLoading, setFeaturedLoading] = useState(true);
   const [user, setUser] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -93,14 +94,33 @@ export default function Home() {
 
     async function checkUser() {
       const {
-        data: { user }
+        data: { user: currentUser }
       } = await supabase.auth.getUser();
 
-      setUser(user);
+      setUser(currentUser);
 
-      if (user) {
-        loadUnreadMessages(user.id);
+      if (currentUser) {
+        await checkAdmin(currentUser.id);
+        loadUnreadMessages(currentUser.id);
+      } else {
+        setIsAdmin(false);
       }
+    }
+
+    async function checkAdmin(userId) {
+      const { data, error } = await supabase
+        .from("admin_users")
+        .select("user_id")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error) {
+        console.error("Admin check failed:", error.message);
+        setIsAdmin(false);
+        return;
+      }
+
+      setIsAdmin(!!data);
     }
 
     loadCategories();
@@ -116,8 +136,11 @@ export default function Home() {
       setUser(currentUser);
 
       if (currentUser) {
+        setIsAdmin(false);
+        checkAdmin(currentUser.id);
         loadUnreadMessages(currentUser.id);
       } else {
+        setIsAdmin(false);
         setUnreadCount(0);
       }
     });
@@ -150,6 +173,7 @@ export default function Home() {
       alert(error.message);
     } else {
       setUser(null);
+      setIsAdmin(false);
       setUnreadCount(0);
       window.location.href = "/";
     }
@@ -289,6 +313,22 @@ export default function Home() {
 
           {user ? (
             <>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  style={{
+                    ...navLink,
+                    background: "#e99b27",
+                    color: "#172033",
+                    padding: "10px 12px",
+                    borderRadius: "6px",
+                    fontWeight: "bold"
+                  }}
+                >
+                  Admin Dashboard
+                </Link>
+              )}
+
               <Link href="/my-inquiries" style={navLink}>
                 My Messages
                 {unreadCount > 0 && (
