@@ -172,6 +172,10 @@ export default function AdminPage() {
     (ad) => ad.status === "rejected"
   ).length;
 
+  const expiredCount = ads.filter(
+    (ad) => ad.status === "expired"
+  ).length;
+
   return (
     <main style={styles.container}>
       <h1>Admin Dashboard</h1>
@@ -206,6 +210,11 @@ export default function AdminPage() {
         <div style={styles.statCard}>
           <h2>{rejectedCount}</h2>
           <p>Rejected</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{expiredCount}</h2>
+          <p>Expired</p>
         </div>
       </div>
 
