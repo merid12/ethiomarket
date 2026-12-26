@@ -8,9 +8,11 @@ import { supabase } from "../lib/supabase";
 export default function Home() {
   const [categories, setCategories] = useState([]);
   const [listings, setListings] = useState([]);
+  const [featuredAds, setFeaturedAds] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [featuredLoading, setFeaturedLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -53,6 +55,42 @@ export default function Home() {
       setLoading(false);
     }
 
+    async function loadFeaturedAds() {
+      const now = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from("featured_ads")
+        .select(`
+          id,
+          listing_id,
+          start_at,
+          expires_at,
+          amount,
+          listings (
+            id,
+            title,
+            description,
+            price,
+            currency,
+            city,
+            category_id,
+            listing_images(image_url)
+          )
+        `)
+        .eq("status", "approved")
+        .lte("start_at", now)
+        .gt("expires_at", now)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Loading featured ads failed:", error.message);
+      } else {
+        setFeaturedAds(data || []);
+      }
+
+      setFeaturedLoading(false);
+    }
+
     async function checkUser() {
       const {
         data: { user }
@@ -67,6 +105,7 @@ export default function Home() {
 
     loadCategories();
     loadListings();
+    loadFeaturedAds();
     checkUser();
 
     const {
@@ -116,7 +155,7 @@ export default function Home() {
     }
   }
 
-  const filteredListings = listings.filter((item) => {
+  function matchesFilters(item) {
     const matchesSearch =
       `${item.title} ${item.city || ""}`
         .toLowerCase()
@@ -127,7 +166,14 @@ export default function Home() {
       item.category_id === selectedCategory;
 
     return matchesSearch && matchesCategory;
-  });
+  }
+
+  const filteredListings = listings.filter(matchesFilters);
+
+  const filteredFeaturedAds = featuredAds
+    .map((ad) => ad.listings)
+    .filter(Boolean)
+    .filter(matchesFilters);
 
   function selectCategory(categoryId) {
     setSelectedCategory(categoryId);
@@ -135,6 +181,80 @@ export default function Home() {
     document.getElementById("products")?.scrollIntoView({
       behavior: "smooth"
     });
+  }
+
+  function renderProductCards(items) {
+    return (
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))",
+        gap: "20px"
+      }}>
+        {items.map((item) => (
+          <Link
+            key={item.id}
+            href={`/product/${item.id}`}
+            style={{
+              textDecoration: "none",
+              color: "inherit"
+            }}
+          >
+            <div style={{
+              background: "white",
+              borderRadius: "12px",
+              overflow: "hidden",
+              boxShadow: "0 2px 8px #00000010",
+              cursor: "pointer",
+              height: "100%"
+            }}>
+              {item.listing_images?.[0]?.image_url ? (
+                <img
+                  src={item.listing_images[0].image_url}
+                  alt={item.title}
+                  style={{
+                    width: "100%",
+                    height: "190px",
+                    objectFit: "cover"
+                  }}
+                />
+              ) : (
+                <div style={{
+                  height: "190px",
+                  display: "grid",
+                  placeItems: "center",
+                  background: "#e1eee7"
+                }}>
+                  No product photo
+                </div>
+              )}
+
+              <div style={{ padding: "15px" }}>
+                <h3>{item.title}</h3>
+
+                <p style={{
+                  color: "#16804a",
+                  fontWeight: "bold",
+                  fontSize: "19px"
+                }}>
+                  {Number(item.price).toLocaleString()} {item.currency}
+                </p>
+
+                <p>📍 {item.city}</p>
+
+                <p>{item.description}</p>
+
+                <p style={{
+                  color: "#15803d",
+                  fontWeight: "bold"
+                }}>
+                  View Details →
+                </p>
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -281,7 +401,6 @@ export default function Home() {
           gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
           gap: "15px"
         }}>
-
           <button
             onClick={() => selectCategory("all")}
             style={{
@@ -315,6 +434,27 @@ export default function Home() {
         </div>
       </section>
 
+      <section style={{ padding: "30px 20px" }}>
+        <h2 style={{
+          color: "#123b2c",
+          fontSize: "26px"
+        }}>
+          ⭐ Featured Products
+        </h2>
+
+        <p style={{ color: "#64748b" }}>
+          Discover promoted products on EthioMarket.
+        </p>
+
+        {featuredLoading ? (
+          <p>Loading featured products...</p>
+        ) : filteredFeaturedAds.length === 0 ? (
+          <p>No featured products available right now.</p>
+        ) : (
+          renderProductCards(filteredFeaturedAds)
+        )}
+      </section>
+
       <section id="products" style={{ padding: "30px 20px" }}>
         <h2>
           {selectedCategory === "all"
@@ -329,75 +469,7 @@ export default function Home() {
         ) : filteredListings.length === 0 ? (
           <p>No products found in this category.</p>
         ) : (
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))",
-            gap: "20px"
-          }}>
-            {filteredListings.map((item) => (
-              <Link
-                key={item.id}
-                href={`/product/${item.id}`}
-                style={{
-                  textDecoration: "none",
-                  color: "inherit"
-                }}
-              >
-                <div style={{
-                  background: "white",
-                  borderRadius: "12px",
-                  overflow: "hidden",
-                  boxShadow: "0 2px 8px #00000010",
-                  cursor: "pointer",
-                  height: "100%"
-                }}>
-                  {item.listing_images?.[0]?.image_url ? (
-                    <img
-                      src={item.listing_images[0].image_url}
-                      alt={item.title}
-                      style={{
-                        width: "100%",
-                        height: "190px",
-                        objectFit: "cover"
-                      }}
-                    />
-                  ) : (
-                    <div style={{
-                      height: "190px",
-                      display: "grid",
-                      placeItems: "center",
-                      background: "#e1eee7"
-                    }}>
-                      No product photo
-                    </div>
-                  )}
-
-                  <div style={{ padding: "15px" }}>
-                    <h3>{item.title}</h3>
-
-                    <p style={{
-                      color: "#16804a",
-                      fontWeight: "bold",
-                      fontSize: "19px"
-                    }}>
-                      {Number(item.price).toLocaleString()} {item.currency}
-                    </p>
-
-                    <p>📍 {item.city}</p>
-
-                    <p>{item.description}</p>
-
-                    <p style={{
-                      color: "#15803d",
-                      fontWeight: "bold"
-                    }}>
-                      View Details →
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+          renderProductCards(filteredListings)
         )}
       </section>
 
