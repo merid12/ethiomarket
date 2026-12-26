@@ -14,6 +14,7 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [updatingId, setUpdatingId] = useState("");
+  const [proofLoading, setProofLoading] = useState("");
 
   useEffect(() => {
     checkAdmin();
@@ -31,11 +32,12 @@ export default function AdminPage() {
       return;
     }
 
-    const { data: adminRecord, error: adminError } = await supabase
-      .from("admin_users")
-      .select("user_id")
-      .eq("user_id", userData.user.id)
-      .maybeSingle();
+    const { data: adminRecord, error: adminError } =
+      await supabase
+        .from("admin_users")
+        .select("user_id")
+        .eq("user_id", userData.user.id)
+        .maybeSingle();
 
     if (adminError || !adminRecord) {
       setIsAdmin(false);
@@ -59,6 +61,8 @@ export default function AdminPage() {
         expires_at,
         status,
         amount,
+        payment_status,
+        payment_proof_path,
         created_at,
         listings (
           id,
@@ -78,6 +82,33 @@ export default function AdminPage() {
     }
 
     setLoading(false);
+  }
+
+  async function viewPaymentProof(ad) {
+    if (!ad.payment_proof_path) {
+      setError("No payment proof was uploaded for this request.");
+      return;
+    }
+
+    setProofLoading(ad.id);
+    setError("");
+
+    const { data, error } = await supabase.storage
+      .from("featured-payment-proofs")
+      .createSignedUrl(ad.payment_proof_path, 60);
+
+    if (error || !data?.signedUrl) {
+      setError(
+        "Could not open payment proof: " +
+        (error?.message || "Signed URL unavailable.")
+      );
+      setProofLoading("");
+      return;
+    }
+
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+
+    setProofLoading("");
   }
 
   async function updateStatus(adId, newStatus) {
@@ -119,7 +150,10 @@ export default function AdminPage() {
       <main style={styles.container}>
         <h1>Access Denied</h1>
         <p>Administrators only.</p>
-        <button style={styles.backButton} onClick={() => router.push("/")}>
+        <button
+          style={styles.backButton}
+          onClick={() => router.push("/")}
+        >
           Back to Home
         </button>
       </main>
@@ -141,11 +175,15 @@ export default function AdminPage() {
   return (
     <main style={styles.container}>
       <h1>Admin Dashboard</h1>
+
       <p style={styles.subtitle}>
         Manage Featured Ads on EthioMarket.
       </p>
 
-      <button style={styles.backButton} onClick={() => router.push("/")}>
+      <button
+        style={styles.backButton}
+        onClick={() => router.push("/")}
+      >
         ← Back to Home
       </button>
 
@@ -171,12 +209,21 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {message && <p style={styles.success}>{message}</p>}
-      {error && <p style={styles.error}>{error}</p>}
+      {message && (
+        <p style={styles.success}>{message}</p>
+      )}
+
+      {error && (
+        <p style={styles.error}>{error}</p>
+      )}
 
       <div style={styles.headingRow}>
         <h2>Featured Ads</h2>
-        <button style={styles.refreshButton} onClick={loadAds}>
+
+        <button
+          style={styles.refreshButton}
+          onClick={loadAds}
+        >
           Refresh
         </button>
       </div>
@@ -186,7 +233,9 @@ export default function AdminPage() {
       ) : (
         ads.map((ad) => (
           <div key={ad.id} style={styles.adCard}>
-            <h3>{ad.listings?.title || "Listing unavailable"}</h3>
+            <h3>
+              {ad.listings?.title || "Listing unavailable"}
+            </h3>
 
             <p>
               <strong>Price:</strong>{" "}
@@ -205,13 +254,24 @@ export default function AdminPage() {
             </p>
 
             <p>
+              <strong>Payment Status:</strong>{" "}
+              <span style={styles.status}>
+                {ad.payment_status || "pending"}
+              </span>
+            </p>
+
+            <p>
               <strong>Status:</strong>{" "}
-              <span style={styles.status}>{ad.status}</span>
+              <span style={styles.status}>
+                {ad.status}
+              </span>
             </p>
 
             <p>
               <strong>Created:</strong>{" "}
-              {new Date(ad.created_at).toLocaleString()}
+              {ad.created_at
+                ? new Date(ad.created_at).toLocaleString()
+                : "N/A"}
             </p>
 
             <p>
@@ -224,22 +284,50 @@ export default function AdminPage() {
               {new Date(ad.expires_at).toLocaleString()}
             </p>
 
+            <div style={styles.proofSection}>
+              <strong>Payment Proof:</strong>
+
+              {ad.payment_proof_path ? (
+                <button
+                  style={styles.proofButton}
+                  disabled={proofLoading === ad.id}
+                  onClick={() => viewPaymentProof(ad)}
+                >
+                  {proofLoading === ad.id
+                    ? "Opening..."
+                    : "View Payment Proof"}
+                </button>
+              ) : (
+                <p style={styles.muted}>
+                  No payment proof uploaded.
+                </p>
+              )}
+            </div>
+
             {ad.status === "pending" && (
               <div style={styles.actions}>
                 <button
                   style={styles.approveButton}
                   disabled={updatingId === ad.id}
-                  onClick={() => updateStatus(ad.id, "approved")}
+                  onClick={() =>
+                    updateStatus(ad.id, "approved")
+                  }
                 >
-                  {updatingId === ad.id ? "Updating..." : "Approve"}
+                  {updatingId === ad.id
+                    ? "Updating..."
+                    : "Approve"}
                 </button>
 
                 <button
                   style={styles.rejectButton}
                   disabled={updatingId === ad.id}
-                  onClick={() => updateStatus(ad.id, "rejected")}
+                  onClick={() =>
+                    updateStatus(ad.id, "rejected")
+                  }
                 >
-                  Reject
+                  {updatingId === ad.id
+                    ? "Updating..."
+                    : "Reject"}
                 </button>
               </div>
             )}
@@ -306,6 +394,25 @@ const styles = {
     fontWeight: "bold",
     textTransform: "capitalize",
   },
+  proofSection: {
+    marginTop: "15px",
+    padding: "12px",
+    background: "#f8fafc",
+    borderRadius: "8px",
+  },
+  proofButton: {
+    display: "block",
+    marginTop: "10px",
+    padding: "10px 15px",
+    background: "#2563eb",
+    color: "white",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+  muted: {
+    color: "#777",
+  },
   actions: {
     display: "flex",
     gap: "10px",
@@ -338,4 +445,3 @@ const styles = {
     borderRadius: "6px",
   },
 };
-
