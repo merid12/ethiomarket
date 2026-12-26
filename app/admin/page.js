@@ -122,15 +122,30 @@ export default function AdminPage() {
     setError("");
     setMessage("");
 
+    const updateData =
+      newStatus === "approved"
+        ? {
+            status: "approved",
+            payment_status: "paid",
+          }
+        : {
+            status: "rejected",
+          };
+
     const { error } = await supabase
       .from("featured_ads")
-      .update({ status: newStatus })
+      .update(updateData)
       .eq("id", adId);
 
     if (error) {
       setError(error.message);
     } else {
-      setMessage(`Featured Ad ${newStatus} successfully.`);
+      setMessage(
+        newStatus === "approved"
+          ? "Featured Ad approved and payment marked as paid."
+          : "Featured Ad rejected successfully."
+      );
+
       await loadAds();
     }
 
