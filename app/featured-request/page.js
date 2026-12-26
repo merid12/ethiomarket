@@ -25,8 +25,11 @@ export default function FeaturedRequestPage() {
   const [listingId, setListingId] = useState("");
   const [startDate, setStartDate] = useState(getLocalDate(1));
   const [paymentProof, setPaymentProof] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -36,6 +39,7 @@ export default function FeaturedRequestPage() {
 
   async function initializePage() {
     setLoading(true);
+    setError("");
 
     const { data: authData, error: authError } =
       await supabase.auth.getUser();
@@ -59,12 +63,16 @@ export default function FeaturedRequestPage() {
   async function loadListings(userId) {
     const { data, error } = await supabase
       .from("listings")
-      .select("id, title, price, currency, city")
+      .select("*")
       .eq("seller_id", userId)
       .order("created_at", { ascending: false });
 
+    console.log("Current seller ID:", userId);
+    console.log("Seller listings:", data);
+    console.log("Listing query error:", error);
+
     if (error) {
-      setError("Could not load your products: " + error.message);
+      setError("Could not load products: " + error.message);
       return;
     }
 
@@ -74,15 +82,43 @@ export default function FeaturedRequestPage() {
   async function loadRequests(userId) {
     const { data, error } = await supabase
       .from("featured_ads")
-      .select(
-        "id, listing_id, start_at, expires_at, status, amount, payment_status, created_at"
-      )
+      .select(`
+        id,
+        listing_id,
+        start_at,
+        expires_at,
+        status,
+        amount,
+        payment_status,
+        created_at
+      `)
       .eq("requested_by", userId)
       .order("created_at", { ascending: false });
 
-    if (!error) {
-      setRequests(data || []);
+    if (error) {
+      console.error("Request loading error:", error.message);
+      setError(
+        "Could not load advertisement requests: " + error.message
+      );
+      return;
     }
+
+    setRequests(data || []);
+  }
+
+  async function refreshPage() {
+    if (!user) return;
+
+    setRefreshing(true);
+    setError("");
+    setMessage("");
+
+    await Promise.all([
+      loadListings(user.id),
+      loadRequests(user.id),
+    ]);
+
+    setRefreshing(false);
   }
 
   async function submitRequest(e) {
@@ -91,8 +127,22 @@ export default function FeaturedRequestPage() {
     setError("");
     setMessage("");
 
+    if (!user) {
+      setError("Please log in first.");
+      return;
+    }
+
     if (!listingId) {
       setError("Please select a product.");
+      return;
+    }
+
+    const selectedListing = listings.find(
+      (listing) => listing.id === listingId
+    );
+
+    if (!selectedListing) {
+      setError("Selected product was not found. Refresh and try again.");
       return;
     }
 
@@ -101,7 +151,11 @@ export default function FeaturedRequestPage() {
       return;
     }
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(paymentProof.type)) {
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(
+        paymentProof.type
+      )
+    ) {
       setError("Upload a JPG, PNG, or WEBP image.");
       return;
     }
@@ -111,10 +165,18 @@ export default function FeaturedRequestPage() {
       return;
     }
 
+    if (
+      !startDate ||
+      startDate < getLocalDate(1)
+    ) {
+      setError("Choose a valid start date from tomorrow onward.");
+      return;
+    }
+
     const start = new Date(`${startDate}T00:00:00`);
 
-    if (Number.isNaN(start.getTime()) || startDate < getLocalDate(1)) {
-      setError("Choose a valid start date from tomorrow onward.");
+    if (Number.isNaN(start.getTime())) {
+      setError("Invalid promotion start date.");
       return;
     }
 
@@ -126,8 +188,13 @@ export default function FeaturedRequestPage() {
     let uploadedPath = null;
 
     try {
-      const fileExtension = paymentProof.name.split(".").pop().toLowerCase();
+      const fileExtension = paymentProof.name
+        .split(".")
+        .pop()
+        .toLowerCase();
+
       const fileName = `${crypto.randomUUID()}.${fileExtension}`;
+
       uploadedPath = `${user.id}/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
@@ -138,7 +205,9 @@ export default function FeaturedRequestPage() {
         });
 
       if (uploadError) {
-        throw new Error("Receipt upload failed: " + uploadError.message);
+        throw new Error(
+          "Payment proof upload failed: " + uploadError.message
+        );
       }
 
       const { error: insertError } = await supabase
@@ -157,7 +226,11 @@ export default function FeaturedRequestPage() {
           .from(BUCKET)
           .remove([uploadedPath]);
 
-        throw new Error("Request submission failed: " + insertError.message);
+        uploadedPath = null;
+
+        throw new Error(
+          "Request submission failed: " + insertError.message
+        );
       }
 
       setMessage(
@@ -166,7 +239,12 @@ export default function FeaturedRequestPage() {
 
       setListingId("");
       setPaymentProof(null);
-      document.getElementById("payment-proof").value = "";
+
+      const fileInput = document.getElementById("payment-proof");
+
+      if (fileInput) {
+        fileInput.value = "";
+      }
 
       await loadRequests(user.id);
     } catch (err) {
@@ -177,7 +255,11 @@ export default function FeaturedRequestPage() {
   }
 
   if (loading) {
-    return <main style={styles.container}>Loading...</main>;
+    return (
+      <main style={styles.container}>
+        <p>Loading Featured Advertisement page...</p>
+      </main>
+    );
   }
 
   return (
@@ -193,11 +275,31 @@ export default function FeaturedRequestPage() {
         <p>30-day Featured Advertisement</p>
       </section>
 
-      {error && <p style={styles.error}>{error}</p>}
-      {message && <p style={styles.success}>{message}</p>}
+      {error && (
+        <p style={styles.error}>
+          {error}
+        </p>
+      )}
+
+      {message && (
+        <p style={styles.success}>
+          {message}
+        </p>
+      )}
+
+      <button
+        type="button"
+        onClick={refreshPage}
+        disabled={refreshing}
+        style={styles.refreshButton}
+      >
+        {refreshing ? "Refreshing..." : "Refresh Products"}
+      </button>
 
       <form onSubmit={submitRequest} style={styles.form}>
-        <label style={styles.label}>Select Your Product</label>
+        <label style={styles.label}>
+          Select Your Product
+        </label>
 
         <select
           value={listingId}
@@ -209,17 +311,22 @@ export default function FeaturedRequestPage() {
 
           {listings.map((listing) => (
             <option key={listing.id} value={listing.id}>
-              {listing.title} - {listing.price} {listing.currency || "ETB"}
-              {" - "}{listing.city}
+              {listing.title} - {listing.price}{" "}
+              {listing.currency || "ETB"} - {listing.city}
             </option>
           ))}
         </select>
 
         {listings.length === 0 && (
-          <p>You have no products available. Create a product listing first.</p>
+          <p style={styles.warning}>
+            No products were returned for your account.
+            Check the refresh button or contact support.
+          </p>
         )}
 
-        <label style={styles.label}>Promotion Start Date</label>
+        <label style={styles.label}>
+          Promotion Start Date
+        </label>
 
         <input
           type="date"
@@ -230,14 +337,20 @@ export default function FeaturedRequestPage() {
           required
         />
 
-        <label style={styles.label}>Promotion Duration</label>
+        <label style={styles.label}>
+          Promotion Duration
+        </label>
+
         <input
           value="30 days"
           readOnly
           style={styles.input}
         />
 
-        <label style={styles.label}>Advertisement Fee</label>
+        <label style={styles.label}>
+          Advertisement Fee
+        </label>
+
         <input
           value="100 ETB"
           readOnly
@@ -245,7 +358,7 @@ export default function FeaturedRequestPage() {
         />
 
         <label style={styles.label}>
-          Upload Payment Proof (JPG, PNG, WEBP)
+          Upload Payment Proof
         </label>
 
         <input
@@ -259,16 +372,25 @@ export default function FeaturedRequestPage() {
           required
         />
 
+        <p style={styles.note}>
+          Accepted formats: JPG, PNG, WEBP. Maximum size: 5 MB.
+        </p>
+
         <button
           type="submit"
           disabled={submitting || listings.length === 0}
-          style={styles.button}
+          style={{
+            ...styles.button,
+            opacity: submitting || listings.length === 0 ? 0.6 : 1,
+          }}
         >
-          {submitting ? "Submitting..." : "Submit Advertisement Request"}
+          {submitting
+            ? "Submitting..."
+            : "Submit Advertisement Request"}
         </button>
       </form>
 
-      <hr style={{ margin: "30px 0" }} />
+      <hr style={styles.divider} />
 
       <h2>My Advertisement Requests</h2>
 
@@ -283,14 +405,19 @@ export default function FeaturedRequestPage() {
           return (
             <div key={request.id} style={styles.requestCard}>
               <h3>{listing?.title || "Product listing"}</h3>
+
               <p>Fee: {request.amount} ETB</p>
               <p>Request status: {request.status}</p>
               <p>Payment status: {request.payment_status}</p>
+
               <p>
-                Start: {new Date(request.start_at).toLocaleDateString()}
+                Start:{" "}
+                {new Date(request.start_at).toLocaleDateString()}
               </p>
+
               <p>
-                End: {new Date(request.expires_at).toLocaleDateString()}
+                End:{" "}
+                {new Date(request.expires_at).toLocaleDateString()}
               </p>
             </div>
           );
@@ -298,7 +425,9 @@ export default function FeaturedRequestPage() {
       )}
 
       <p>
-        <a href="/" style={styles.link}>← Back to Home</a>
+        <a href="/" style={styles.link}>
+          ← Back to Home
+        </a>
       </p>
     </main>
   );
@@ -311,9 +440,11 @@ const styles = {
     padding: "20px",
     fontFamily: "Arial, sans-serif",
   },
+
   subtitle: {
     color: "#666",
   },
+
   feeBox: {
     background: "#eef5ff",
     padding: "20px",
@@ -321,15 +452,18 @@ const styles = {
     textAlign: "center",
     margin: "20px 0",
   },
+
   form: {
     display: "flex",
     flexDirection: "column",
     gap: "12px",
   },
+
   label: {
     fontWeight: "bold",
     marginTop: "8px",
   },
+
   input: {
     padding: "12px",
     border: "1px solid #ccc",
@@ -337,6 +471,7 @@ const styles = {
     width: "100%",
     boxSizing: "border-box",
   },
+
   button: {
     padding: "14px",
     background: "#1769aa",
@@ -347,24 +482,54 @@ const styles = {
     cursor: "pointer",
     marginTop: "15px",
   },
+
+  refreshButton: {
+    padding: "10px 14px",
+    background: "#eeeeee",
+    color: "#222",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    cursor: "pointer",
+    marginBottom: "15px",
+  },
+
   error: {
     background: "#ffe5e5",
     color: "#a00000",
     padding: "12px",
     borderRadius: "6px",
   },
+
   success: {
     background: "#e4f7e9",
     color: "#176b32",
     padding: "12px",
     borderRadius: "6px",
   },
+
+  warning: {
+    background: "#fff4dc",
+    padding: "12px",
+    borderRadius: "6px",
+    color: "#795000",
+  },
+
+  note: {
+    color: "#666",
+    fontSize: "13px",
+  },
+
   requestCard: {
     border: "1px solid #ddd",
     borderRadius: "8px",
     padding: "15px",
     margin: "12px 0",
   },
+
+  divider: {
+    margin: "30px 0",
+  },
+
   link: {
     color: "#1769aa",
     textDecoration: "none",
