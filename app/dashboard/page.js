@@ -117,6 +117,60 @@ export default function DashboardPage() {
     return new Date(date).toLocaleString();
   }
 
+  function getPromotionTime(ad) {
+    const now = Date.now();
+    const start = new Date(ad.start_at).getTime();
+    const expiry = new Date(ad.expires_at).getTime();
+
+    if (ad.status === "rejected") {
+      return {
+        label: "Advertisement rejected",
+        color: "#dc2626"
+      };
+    }
+
+    if (ad.status === "pending") {
+      return {
+        label: "Waiting for admin approval",
+        color: "#b45309"
+      };
+    }
+
+    if (ad.status === "expired" || expiry <= now) {
+      return {
+        label: "Promotion expired",
+        color: "#dc2626"
+      };
+    }
+
+    if (ad.status !== "approved") {
+      return {
+        label: "Not currently active",
+        color: "#6b7280"
+      };
+    }
+
+    if (start > now) {
+      const daysUntilStart = Math.ceil(
+        (start - now) / (1000 * 60 * 60 * 24)
+      );
+
+      return {
+        label: `Starts in ${daysUntilStart} day${daysUntilStart === 1 ? "" : "s"}`,
+        color: "#2563eb"
+      };
+    }
+
+    const daysRemaining = Math.ceil(
+      (expiry - now) / (1000 * 60 * 60 * 24)
+    );
+
+    return {
+      label: `${daysRemaining} day${daysRemaining === 1 ? "" : "s"} remaining`,
+      color: "#15803d"
+    };
+  }
+
   const activeCount = listings.filter(
     (item) => item.status === "active"
   ).length;
@@ -240,6 +294,7 @@ export default function DashboardPage() {
 
       {!loading && ads.map((ad) => {
         const product = listingMap[ad.listing_id];
+        const promotionTime = getPromotionTime(ad);
 
         return (
           <div
@@ -275,6 +330,24 @@ export default function DashboardPage() {
               Advertisement Status:{" "}
               <strong>{ad.status}</strong>
             </p>
+
+            <div style={{
+              background: "#f3f4f6",
+              padding: "12px",
+              borderRadius: "6px",
+              margin: "12px 0"
+            }}>
+              <p style={{ margin: 0 }}>
+                Promotion Time Remaining:
+              </p>
+
+              <strong style={{
+                color: promotionTime.color,
+                fontSize: "17px"
+              }}>
+                {promotionTime.label}
+              </strong>
+            </div>
 
             <p>
               Request Date: {formatDate(ad.created_at)}
