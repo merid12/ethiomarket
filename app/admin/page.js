@@ -175,6 +175,8 @@ export default function AdminPage() {
     );
   }
 
+  // Advertisement statistics
+
   const pendingCount = ads.filter(
     (ad) => ad.status === "pending"
   ).length;
@@ -191,6 +193,23 @@ export default function AdminPage() {
     (ad) => ad.status === "expired"
   ).length;
 
+  // Payment summary calculations
+
+  const paidAds = ads.filter(
+    (ad) => ad.payment_status === "paid"
+  );
+
+  const totalRevenue = paidAds.reduce(
+    (total, ad) => total + Number(ad.amount || 0),
+    0
+  );
+
+  const paidAdsCount = paidAds.length;
+
+  const pendingPaymentsCount = ads.filter(
+    (ad) => ad.payment_status === "pending"
+  ).length;
+
   return (
     <main style={styles.container}>
       <h1>Admin Dashboard</h1>
@@ -205,6 +224,10 @@ export default function AdminPage() {
       >
         ← Back to Home
       </button>
+
+      {/* Advertisement Statistics */}
+
+      <h2>Advertisement Statistics</h2>
 
       <div style={styles.stats}>
         <div style={styles.statCard}>
@@ -233,6 +256,36 @@ export default function AdminPage() {
         </div>
       </div>
 
+      {/* Payment Summary */}
+
+      <h2 style={styles.sectionTitle}>
+        Payment Summary
+      </h2>
+
+      <div style={styles.paymentStats}>
+        <div style={styles.revenueCard}>
+          <h2>
+            {totalRevenue.toLocaleString()} ETB
+          </h2>
+          <p>Total Revenue Collected</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{paidAdsCount}</h2>
+          <p>Paid Advertisements</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{pendingPaymentsCount}</h2>
+          <p>Pending Payments</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{rejectedCount}</h2>
+          <p>Rejected Advertisements</p>
+        </div>
+      </div>
+
       {message && (
         <p style={styles.success}>{message}</p>
       )}
@@ -240,6 +293,8 @@ export default function AdminPage() {
       {error && (
         <p style={styles.error}>{error}</p>
       )}
+
+      {/* Featured Advertisements */}
 
       <div style={styles.headingRow}>
         <h2>Featured Ads</h2>
@@ -369,10 +424,12 @@ const styles = {
     padding: "20px",
     fontFamily: "Arial, sans-serif",
   },
+
   subtitle: {
     color: "#666",
     marginBottom: "15px",
   },
+
   backButton: {
     padding: "10px 15px",
     background: "#333",
@@ -382,24 +439,47 @@ const styles = {
     cursor: "pointer",
     marginBottom: "20px",
   },
+
+  sectionTitle: {
+    marginTop: "30px",
+  },
+
   stats: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
     gap: "12px",
     marginBottom: "25px",
   },
+
+  paymentStats: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+    gap: "12px",
+    marginBottom: "30px",
+  },
+
   statCard: {
     background: "#f1f5f9",
     padding: "15px",
     borderRadius: "8px",
     textAlign: "center",
   },
+
+  revenueCard: {
+    background: "#dcfce7",
+    color: "#166534",
+    padding: "15px",
+    borderRadius: "8px",
+    textAlign: "center",
+  },
+
   headingRow: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     gap: "10px",
   },
+
   refreshButton: {
     padding: "9px 15px",
     background: "#2563eb",
@@ -407,6 +487,7 @@ const styles = {
     border: "none",
     borderRadius: "6px",
   },
+
   adCard: {
     border: "1px solid #ddd",
     borderRadius: "10px",
@@ -414,16 +495,19 @@ const styles = {
     marginBottom: "15px",
     background: "white",
   },
+
   status: {
     fontWeight: "bold",
     textTransform: "capitalize",
   },
+
   proofSection: {
     marginTop: "15px",
     padding: "12px",
     background: "#f8fafc",
     borderRadius: "8px",
   },
+
   proofButton: {
     display: "block",
     marginTop: "10px",
@@ -434,14 +518,17 @@ const styles = {
     borderRadius: "6px",
     cursor: "pointer",
   },
+
   muted: {
     color: "#777",
   },
+
   actions: {
     display: "flex",
     gap: "10px",
     marginTop: "15px",
   },
+
   approveButton: {
     padding: "10px 18px",
     background: "#16a34a",
@@ -449,6 +536,7 @@ const styles = {
     border: "none",
     borderRadius: "6px",
   },
+
   rejectButton: {
     padding: "10px 18px",
     background: "#dc2626",
@@ -456,12 +544,14 @@ const styles = {
     border: "none",
     borderRadius: "6px",
   },
+
   success: {
     color: "green",
     background: "#dcfce7",
     padding: "10px",
     borderRadius: "6px",
   },
+
   error: {
     color: "red",
     background: "#fee2e2",
