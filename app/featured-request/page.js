@@ -24,10 +24,36 @@ function getLocalDate(days = 0) {
   return `${year}-${month}-${day}`;
 }
 
+// Check whether a product already has a pending
+// or approved advertisement that has not expired.
+function getBlockingRequest(listingId, requests) {
+  const now = new Date();
+
+  return requests.find((request) => {
+    if (request.listing_id !== listingId) {
+      return false;
+    }
+
+    if (request.status === "pending") {
+      return true;
+    }
+
+    if (request.status === "approved") {
+      return (
+        !request.expires_at ||
+        new Date(request.expires_at) > now
+      );
+    }
+
+    return false;
+  });
+}
+
 export default function FeaturedRequestPage() {
   const [user, setUser] = useState(null);
   const [listings, setListings] = useState([]);
   const [requests, setRequests] = useState([]);
+
   const [listingId, setListingId] = useState("");
   const [startDate, setStartDate] = useState(getLocalDate(1));
   const [paymentProof, setPaymentProof] = useState(null);
@@ -47,23 +73,30 @@ export default function FeaturedRequestPage() {
     setLoading(true);
     setError("");
 
-    const { data: authData, error: authError } =
-      await supabase.auth.getUser();
+    try {
+      const {
+        data: authData,
+        error: authError,
+      } = await supabase.auth.getUser();
 
-    if (authError || !authData?.user) {
-      window.location.href = "/login";
-      return;
+      if (authError || !authData?.user) {
+        window.location.href = "/login";
+        return;
+      }
+
+      const currentUser = authData.user;
+      setUser(currentUser);
+
+      await Promise.all([
+        loadListings(currentUser.id),
+        loadRequests(currentUser.id),
+      ]);
+    } catch (err) {
+      console.error("Initialization error:", err);
+      setError(err.message || "Unable to load the page.");
+    } finally {
+      setLoading(false);
     }
-
-    const currentUser = authData.user;
-    setUser(currentUser);
-
-    await Promise.all([
-      loadListings(currentUser.id),
-      loadRequests(currentUser.id),
-    ]);
-
-    setLoading(false);
   }
 
   async function loadListings(userId) {
@@ -73,11 +106,8 @@ export default function FeaturedRequestPage() {
       .eq("seller_id", userId)
       .order("created_at", { ascending: false });
 
-    console.log("Current seller ID:", userId);
-    console.log("Seller listings:", data);
-    console.log("Listing query error:", error);
-
     if (error) {
+      console.error("Listing query error:", error);
       setError("Could not load products: " + error.message);
       return;
     }
@@ -119,12 +149,14 @@ export default function FeaturedRequestPage() {
     setError("");
     setMessage("");
 
-    await Promise.all([
-      loadListings(user.id),
-      loadRequests(user.id),
-    ]);
-
-    setRefreshing(false);
+    try {
+      await Promise.all([
+        loadListings(user.id),
+        loadRequests(user.id),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   async function submitRequest(e) {
@@ -149,6 +181,21 @@ export default function FeaturedRequestPage() {
 
     if (!selectedListing) {
       setError("Selected product was not found. Refresh and try again.");
+      return;
+    }
+
+    // Frontend duplicate protection.
+    const existingRequest = getBlockingRequest(
+      listingId,
+      requests
+    );
+
+    if (existingRequest) {
+      setError(
+        existingRequest.status === "pending"
+          ? "This product already has a pending advertisement request. Please wait for administrator review."
+          : "This product already has an active featured advertisement. You can request another one after it expires."
+      );
       return;
     }
 
@@ -191,6 +238,7 @@ export default function FeaturedRequestPage() {
     let uploadedPath = null;
 
     try {
+      // Upload payment proof.
       const fileExtension = paymentProof.name
         .split(".")
         .pop()
@@ -213,6 +261,7 @@ export default function FeaturedRequestPage() {
         );
       }
 
+      // Database trigger provides the final duplicate protection.
       const { error: insertError } = await supabase
         .from("featured_ads")
         .insert({
@@ -225,11 +274,24 @@ export default function FeaturedRequestPage() {
         });
 
       if (insertError) {
+        // Remove the uploaded receipt if submission fails.
         await supabase.storage
           .from(BUCKET)
           .remove([uploadedPath]);
 
         uploadedPath = null;
+
+        if (
+          insertError.message?.includes(
+            "already has a pending or active featured advertisement"
+          )
+        ) {
+          await loadRequests(user.id);
+
+          throw new Error(
+            "This product already has a pending or active featured advertisement. Please select another product."
+          );
+        }
 
         throw new Error(
           "Request submission failed: " + insertError.message
@@ -251,11 +313,20 @@ export default function FeaturedRequestPage() {
 
       await loadRequests(user.id);
     } catch (err) {
+      console.error("Advertisement submission error:", err);
       setError(err.message || "Something went wrong.");
     } finally {
       setSubmitting(false);
     }
   }
+
+  const selectedListing = listings.find(
+    (listing) => listing.id === listingId
+  );
+
+  const selectedBlockingRequest = listingId
+    ? getBlockingRequest(listingId, requests)
+    : null;
 
   if (loading) {
     return (
@@ -289,7 +360,7 @@ export default function FeaturedRequestPage() {
       <button
         type="button"
         onClick={refreshPage}
-        disabled={refreshing}
+        disabled={refreshing || submitting}
         style={styles.refreshButton}
       >
         {refreshing ? "Refreshing..." : "Refresh Products"}
@@ -302,19 +373,51 @@ export default function FeaturedRequestPage() {
 
         <select
           value={listingId}
-          onChange={(e) => setListingId(e.target.value)}
+          onChange={(e) => {
+            setListingId(e.target.value);
+            setError("");
+            setMessage("");
+          }}
           style={styles.input}
           required
         >
           <option value="">Choose a product</option>
 
-          {listings.map((listing) => (
-            <option key={listing.id} value={listing.id}>
-              {listing.title} - {listing.price}{" "}
-              {listing.currency || "ETB"} - {listing.city}
-            </option>
-          ))}
+          {listings.map((listing) => {
+            const existing = getBlockingRequest(
+              listing.id,
+              requests
+            );
+
+            let label = "";
+
+            if (existing?.status === "pending") {
+              label = " - Advertisement Pending";
+            } else if (existing?.status === "approved") {
+              label = " - Advertisement Active";
+            }
+
+            return (
+              <option
+                key={listing.id}
+                value={listing.id}
+                disabled={Boolean(existing)}
+              >
+                {listing.title} - {listing.price}{" "}
+                {listing.currency || "ETB"} - {listing.city}
+                {label}
+              </option>
+            );
+          })}
         </select>
+
+        {selectedBlockingRequest && (
+          <p style={styles.warning}>
+            {selectedBlockingRequest.status === "pending"
+              ? "This product already has a pending advertisement request. Please wait for administrator review."
+              : "This product already has an active featured advertisement. You can advertise it again after the current promotion expires."}
+          </p>
+        )}
 
         {listings.length === 0 && (
           <p style={styles.warning}>
@@ -425,15 +528,26 @@ export default function FeaturedRequestPage() {
 
         <button
           type="submit"
-          disabled={submitting || listings.length === 0}
+          disabled={
+            submitting ||
+            listings.length === 0 ||
+            Boolean(selectedBlockingRequest)
+          }
           style={{
             ...styles.button,
-            opacity: submitting || listings.length === 0 ? 0.6 : 1,
+            opacity:
+              submitting ||
+              listings.length === 0 ||
+              selectedBlockingRequest
+                ? 0.6
+                : 1,
           }}
         >
           {submitting
             ? "Submitting..."
-            : "Submit Advertisement Request"}
+            : selectedBlockingRequest
+              ? "Advertisement Already Requested"
+              : "Submit Advertisement Request"}
         </button>
       </form>
 
@@ -459,12 +573,16 @@ export default function FeaturedRequestPage() {
 
               <p>
                 Start:{" "}
-                {new Date(request.start_at).toLocaleDateString()}
+                {request.start_at
+                  ? new Date(request.start_at).toLocaleDateString()
+                  : "N/A"}
               </p>
 
               <p>
                 End:{" "}
-                {new Date(request.expires_at).toLocaleDateString()}
+                {request.expires_at
+                  ? new Date(request.expires_at).toLocaleDateString()
+                  : "N/A"}
               </p>
             </div>
           );
