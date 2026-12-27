@@ -234,13 +234,42 @@ export default function NewListingPage() {
         />
 
         <label>Product photo</label>
-        <input
-          type="file"
-          accept="image/*"
-          onChange={e =>
-            setImage(e.target.files[0] || null)
-          }
-          style={field}
+      <input
+  type="file"
+  accept="image/jpeg,image/png,image/webp"
+  onChange={e => {
+    const selectedFile = e.target.files[0];
+
+    if (!selectedFile) {
+      setImage(null);
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ];
+
+    if (!allowedTypes.includes(selectedFile.type)) {
+      setImage(null);
+      e.target.value = "";
+      setMessage("Only JPG, PNG, and WebP images are allowed.");
+      return;
+    }
+
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      setImage(null);
+      e.target.value = "";
+      setMessage("Image size must not exceed 5 MB.");
+      return;
+    }
+
+    setImage(selectedFile);
+    setMessage("");
+  }}
+  style={field}
+/>
         />
 
         <button
