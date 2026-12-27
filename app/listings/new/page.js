@@ -286,7 +286,7 @@ export default function NewListingPage() {
   }}
   style={field}
 />
-        />
+        
 
         <button
           disabled={loading || categoriesLoading}
