@@ -25,6 +25,8 @@ export default function AdminPage() {
     checkAdmin();
   }, []);
 
+  // CHECK ADMIN ACCESS
+
   async function checkAdmin() {
     setLoading(true);
     setError("");
@@ -93,41 +95,79 @@ export default function AdminPage() {
     }
   }
 
-  // LOAD PRODUCT LISTINGS
+  // LOAD PRODUCT LISTINGS AND SELLER NAMES
 
   async function loadListings() {
-    const { data, error } = await supabase
-      .from("listings")
-      .select(`
-        id,
-        seller_id,
-        title,
-        description,
-        price,
-        currency,
-        city,
-        status,
-        created_at,
-        profiles (
-          display_name
-        )
-      `)
-      .order("created_at", { ascending: false });
+    const { data: listingData, error: listingError } =
+      await supabase
+        .from("listings")
+        .select(`
+          id,
+          seller_id,
+          title,
+          description,
+          price,
+          currency,
+          city,
+          status,
+          created_at
+        `)
+        .order("created_at", { ascending: false });
 
-    if (error) {
-      setError("Product Listings: " + error.message);
+    if (listingError) {
+      setError("Product Listings: " + listingError.message);
       setListings([]);
-    } else {
-      setListings(data || []);
+      return;
     }
+
+    const sellerIds = [
+      ...new Set(
+        (listingData || [])
+          .map((item) => item.seller_id)
+          .filter(Boolean)
+      ),
+    ];
+
+    let profileMap = {};
+
+    if (sellerIds.length > 0) {
+      const { data: profileData, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("id, display_name")
+          .in("id", sellerIds);
+
+      if (profileError) {
+        setError(
+          "Could not load seller names: " +
+          profileError.message
+        );
+      } else {
+        profileMap = Object.fromEntries(
+          (profileData || []).map((profile) => [
+            profile.id,
+            profile.display_name,
+          ])
+        );
+      }
+    }
+
+    const listingsWithSellerNames = (listingData || []).map(
+      (item) => ({
+        ...item,
+        seller_name:
+          profileMap[item.seller_id] || "Unknown",
+      })
+    );
+
+    setListings(listingsWithSellerNames);
   }
 
   // APPROVE OR REJECT PRODUCT
 
   async function updateListingStatus(listingId, newStatus) {
-    const action = newStatus === "active"
-      ? "approve"
-      : "reject";
+    const action =
+      newStatus === "active" ? "approve" : "reject";
 
     const confirmed = window.confirm(
       `Are you sure you want to ${action} this product?`
@@ -153,6 +193,7 @@ export default function AdminPage() {
       setError(
         "Product was not updated. It may no longer be pending."
       );
+
       await loadListings();
     } else {
       setMessage(
@@ -192,7 +233,11 @@ export default function AdminPage() {
       return;
     }
 
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    window.open(
+      data.signedUrl,
+      "_blank",
+      "noopener,noreferrer"
+    );
 
     setProofLoading("");
   }
@@ -240,6 +285,8 @@ export default function AdminPage() {
     setUpdatingId("");
   }
 
+  // LOADING SCREEN
+
   if (loading) {
     return (
       <main style={styles.container}>
@@ -247,6 +294,8 @@ export default function AdminPage() {
       </main>
     );
   }
+
+  // ACCESS CONTROL
 
   if (!isAdmin) {
     return (
@@ -404,12 +453,12 @@ export default function AdminPage() {
 
             <p>
               <strong>Seller:</strong>{" "}
-              {item.profiles?.display_name || "Unknown"}
+              {item.seller_name || "Unknown"}
             </p>
 
             <p>
               <strong>Seller ID:</strong>{" "}
-              {item.seller_id}
+              {item.seller_id || "N/A"}
             </p>
 
             <p>
@@ -584,12 +633,16 @@ export default function AdminPage() {
 
             <p>
               <strong>Starts:</strong>{" "}
-              {new Date(ad.start_at).toLocaleString()}
+              {ad.start_at
+                ? new Date(ad.start_at).toLocaleString()
+                : "N/A"}
             </p>
 
             <p>
               <strong>Expires:</strong>{" "}
-              {new Date(ad.expires_at).toLocaleString()}
+              {ad.expires_at
+                ? new Date(ad.expires_at).toLocaleString()
+                : "N/A"}
             </p>
 
             <div style={styles.proofSection}>
