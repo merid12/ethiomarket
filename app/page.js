@@ -4,8 +4,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../lib/supabase";
+import { useLanguage } from "./language-context";
 
 export default function Home() {
+  const { language, changeLanguage, t } = useLanguage();
+
   const [categories, setCategories] = useState([]);
   const [listings, setListings] = useState([]);
   const [featuredAds, setFeaturedAds] = useState([]);
@@ -193,8 +196,6 @@ export default function Home() {
     return matchesSearch && matchesCategory;
   }
 
-  // Remove duplicate featured products.
-  // Keep one card per listing.
   const uniqueFeaturedProducts = Array.from(
     new Map(
       featuredAds
@@ -203,21 +204,18 @@ export default function Home() {
     ).values()
   );
 
-  // IDs of products with currently active featured advertisements.
   const featuredListingIds = new Set(
     featuredAds
       .filter((ad) => ad.listings)
       .map((ad) => ad.listing_id)
   );
 
-  // Exclude featured products from Latest Products.
   const filteredListings = listings.filter(
     (item) =>
       !featuredListingIds.has(item.id) &&
       matchesFilters(item)
   );
 
-  // Apply search and category filters to featured products.
   const filteredFeaturedAds = uniqueFeaturedProducts.filter(
     matchesFilters
   );
@@ -277,7 +275,7 @@ export default function Home() {
                     background: "#e1eee7"
                   }}
                 >
-                  No product photo
+                  {t("noPhoto")}
                 </div>
               )}
 
@@ -304,7 +302,7 @@ export default function Home() {
                     fontWeight: "bold"
                   }}
                 >
-                  View Details →
+                  {t("viewDetails")} →
                 </p>
               </div>
             </div>
@@ -346,7 +344,7 @@ export default function Home() {
           }}
         >
           <Link href="/" style={navLink}>
-            Home
+            {t("home")}
           </Link>
 
           {user ? (
@@ -363,12 +361,12 @@ export default function Home() {
                     fontWeight: "bold"
                   }}
                 >
-                  Admin Dashboard
+                  {t("admin")}
                 </Link>
               )}
 
               <Link href="/my-inquiries" style={navLink}>
-                My Messages
+                {t("messages")}
                 {unreadCount > 0 && (
                   <span
                     style={{
@@ -387,47 +385,59 @@ export default function Home() {
               </Link>
 
               <Link href="/favorites" style={navLink}>
-                ❤️ My Favorites
+                ❤️ {t("favorites")}
               </Link>
 
               <Link href="/inquiries" style={navLink}>
-                Seller Inbox
+                {t("inbox")}
               </Link>
 
               <Link href="/listings/new" style={navLink}>
-                Sell Product
+                {t("sell")}
               </Link>
 
               <button
                 onClick={handleLogout}
-                style={{
-                  background: "#e99b27",
-                  color: "#172033",
-                  border: "none",
-                  padding: "10px 14px",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                  fontWeight: "bold"
-                }}
+                style={logoutButton}
               >
-                Logout
+                {t("logout")}
               </button>
             </>
           ) : (
             <>
               <Link href="/login" style={navLink}>
-                Login
+                {t("login")}
               </Link>
 
               <Link href="/register" style={navLink}>
-                Register
+                {t("register")}
               </Link>
 
               <Link href="/listings/new" style={navLink}>
-                Sell Product
+                {t("sell")}
               </Link>
             </>
           )}
+
+          <select
+            value={language}
+            onChange={(e) => changeLanguage(e.target.value)}
+            aria-label="Select language"
+            style={{
+              padding: "10px",
+              borderRadius: "6px",
+              border: "1px solid #ccc",
+              background: "white",
+              color: "#172033",
+              cursor: "pointer",
+              fontSize: "14px"
+            }}
+          >
+            <option value="en">English</option>
+            <option value="am">አማርኛ</option>
+            <option value="sid">Sidamu Afoo</option>
+            <option value="om">Afaan Oromoo</option>
+          </select>
         </nav>
       </header>
 
@@ -439,17 +449,15 @@ export default function Home() {
         }}
       >
         <h2 style={{ fontSize: "32px" }}>
-          Buy and Sell Across Ethiopia
+          {t("hero")}
         </h2>
 
-        <p>
-          Discover great products and advertise your business.
-        </p>
+        <p>{t("subtitle")}</p>
 
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search products or city..."
+          placeholder={t("search")}
           style={{
             padding: "15px",
             width: "min(90%, 420px)",
@@ -473,13 +481,13 @@ export default function Home() {
               fontWeight: "bold"
             }}
           >
-            Browse Products
+            {t("browse")}
           </a>
         </p>
       </section>
 
       <section style={{ padding: "30px 20px" }}>
-        <h2>Explore Categories</h2>
+        <h2>{t("categories")}</h2>
 
         <div
           style={{
@@ -498,7 +506,7 @@ export default function Home() {
                 selectedCategory === "all" ? "white" : "#172033"
             }}
           >
-            All Categories
+            {t("allCategories")}
           </button>
 
           {categories.map((category) => (
@@ -530,11 +538,11 @@ export default function Home() {
             fontSize: "26px"
           }}
         >
-          ⭐ Featured Products
+          ⭐ {t("featured")}
         </h2>
 
         <p style={{ color: "#64748b" }}>
-          Discover promoted products on EthioMarket.
+          {t("subtitle")}
         </p>
 
         {featuredLoading ? (
@@ -549,7 +557,7 @@ export default function Home() {
       <section id="products" style={{ padding: "30px 20px" }}>
         <h2>
           {selectedCategory === "all"
-            ? "Latest Products"
+            ? t("latest")
             : categories.find(
                 (category) => category.id === selectedCategory
               )?.name || "Selected Category"}
@@ -558,7 +566,7 @@ export default function Home() {
         {loading || featuredLoading ? (
           <p>Loading products...</p>
         ) : filteredListings.length === 0 ? (
-          <p>No products found in this category.</p>
+          <p>{t("noProducts")}</p>
         ) : (
           renderProductCards(filteredListings)
         )}
@@ -572,26 +580,24 @@ export default function Home() {
           textAlign: "center"
         }}
       >
-        <h2>Promote Your Advertisement</h2>
+        <h2>{t("advertise")}</h2>
 
-        <p>
-          Make your listing stand out with Featured Ads.
-        </p>
+        <p>{t("advertiseText")}</p>
 
         <Link
-  href="/featured-request"
-  style={{
-    display: "inline-block",
-    background: "#e99b27",
-    color: "#172033",
-    padding: "13px 22px",
-    textDecoration: "none",
-    borderRadius: "8px",
-    fontWeight: "bold"
-  }}
->
-  Advertise Now
-</Link>
+          href="/featured-request"
+          style={{
+            display: "inline-block",
+            background: "#e99b27",
+            color: "#172033",
+            padding: "13px 22px",
+            textDecoration: "none",
+            borderRadius: "8px",
+            fontWeight: "bold"
+          }}
+        >
+          {t("advertiseNow")}
+        </Link>
       </section>
 
       <footer
@@ -613,6 +619,16 @@ const navLink = {
   margin: "5px",
   textDecoration: "none",
   fontSize: "14px"
+};
+
+const logoutButton = {
+  background: "#e99b27",
+  color: "#172033",
+  border: "none",
+  padding: "10px 14px",
+  borderRadius: "6px",
+  cursor: "pointer",
+  fontWeight: "bold"
 };
 
 const categoryStyle = {
