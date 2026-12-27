@@ -10,10 +10,15 @@ export default function AdminPage() {
 
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+
   const [ads, setAds] = useState([]);
+  const [listings, setListings] = useState([]);
+
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
   const [updatingId, setUpdatingId] = useState("");
+  const [updatingListingId, setUpdatingListingId] = useState("");
   const [proofLoading, setProofLoading] = useState("");
 
   useEffect(() => {
@@ -46,12 +51,18 @@ export default function AdminPage() {
     }
 
     setIsAdmin(true);
-    await loadAds();
+
+    await Promise.all([
+      loadAds(),
+      loadListings(),
+    ]);
+
+    setLoading(false);
   }
 
-  async function loadAds() {
-    setError("");
+  // LOAD FEATURED ADS
 
+  async function loadAds() {
     const { data, error } = await supabase
       .from("featured_ads")
       .select(`
@@ -75,14 +86,88 @@ export default function AdminPage() {
       .order("created_at", { ascending: false });
 
     if (error) {
-      setError(error.message);
+      setError("Featured Ads: " + error.message);
       setAds([]);
     } else {
       setAds(data || []);
     }
-
-    setLoading(false);
   }
+
+  // LOAD PRODUCT LISTINGS
+
+  async function loadListings() {
+    const { data, error } = await supabase
+      .from("listings")
+      .select(`
+        id,
+        seller_id,
+        title,
+        description,
+        price,
+        currency,
+        city,
+        status,
+        created_at,
+        profiles (
+          display_name
+        )
+      `)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      setError("Product Listings: " + error.message);
+      setListings([]);
+    } else {
+      setListings(data || []);
+    }
+  }
+
+  // APPROVE OR REJECT PRODUCT
+
+  async function updateListingStatus(listingId, newStatus) {
+    const action = newStatus === "active"
+      ? "approve"
+      : "reject";
+
+    const confirmed = window.confirm(
+      `Are you sure you want to ${action} this product?`
+    );
+
+    if (!confirmed) return;
+
+    setUpdatingListingId(listingId);
+    setError("");
+    setMessage("");
+
+    const { data, error } = await supabase
+      .from("listings")
+      .update({ status: newStatus })
+      .eq("id", listingId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      setError("Product update failed: " + error.message);
+    } else if (!data) {
+      setError(
+        "Product was not updated. It may no longer be pending."
+      );
+      await loadListings();
+    } else {
+      setMessage(
+        newStatus === "active"
+          ? "Product approved successfully and is now active."
+          : "Product rejected successfully."
+      );
+
+      await loadListings();
+    }
+
+    setUpdatingListingId("");
+  }
+
+  // VIEW PAYMENT PROOF
 
   async function viewPaymentProof(ad) {
     if (!ad.payment_proof_path) {
@@ -102,6 +187,7 @@ export default function AdminPage() {
         "Could not open payment proof: " +
         (error?.message || "Signed URL unavailable.")
       );
+
       setProofLoading("");
       return;
     }
@@ -110,6 +196,8 @@ export default function AdminPage() {
 
     setProofLoading("");
   }
+
+  // UPDATE FEATURED AD STATUS
 
   async function updateStatus(adId, newStatus) {
     const confirmed = window.confirm(
@@ -165,6 +253,7 @@ export default function AdminPage() {
       <main style={styles.container}>
         <h1>Access Denied</h1>
         <p>Administrators only.</p>
+
         <button
           style={styles.backButton}
           onClick={() => router.push("/")}
@@ -175,7 +264,7 @@ export default function AdminPage() {
     );
   }
 
-  // Advertisement statistics
+  // ADVERTISEMENT STATISTICS
 
   const pendingCount = ads.filter(
     (ad) => ad.status === "pending"
@@ -193,7 +282,7 @@ export default function AdminPage() {
     (ad) => ad.status === "expired"
   ).length;
 
-  // Payment summary calculations
+  // PAYMENT SUMMARY
 
   const paidAds = ads.filter(
     (ad) => ad.payment_status === "paid"
@@ -210,12 +299,30 @@ export default function AdminPage() {
     (ad) => ad.payment_status === "pending"
   ).length;
 
+  // PRODUCT STATISTICS
+
+  const pendingProducts = listings.filter(
+    (item) => item.status === "pending"
+  );
+
+  const activeProducts = listings.filter(
+    (item) => item.status === "active"
+  );
+
+  const rejectedProducts = listings.filter(
+    (item) => item.status === "rejected"
+  );
+
+  const draftProducts = listings.filter(
+    (item) => item.status === "draft"
+  );
+
   return (
     <main style={styles.container}>
       <h1>Admin Dashboard</h1>
 
       <p style={styles.subtitle}>
-        Manage Featured Ads on EthioMarket.
+        Manage products and Featured Ads on EthioMarket.
       </p>
 
       <button
@@ -225,9 +332,139 @@ export default function AdminPage() {
         ← Back to Home
       </button>
 
-      {/* Advertisement Statistics */}
+      {message && (
+        <p style={styles.success}>{message}</p>
+      )}
 
-      <h2>Advertisement Statistics</h2>
+      {error && (
+        <p style={styles.error}>{error}</p>
+      )}
+
+      {/* PRODUCT MODERATION */}
+
+      <h2 style={styles.sectionTitle}>
+        Product Statistics
+      </h2>
+
+      <div style={styles.stats}>
+        <div style={styles.statCard}>
+          <h2>{listings.length}</h2>
+          <p>Total Products</p>
+        </div>
+
+        <div style={styles.pendingCard}>
+          <h2>{pendingProducts.length}</h2>
+          <p>Pending</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{activeProducts.length}</h2>
+          <p>Active</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{rejectedProducts.length}</h2>
+          <p>Rejected</p>
+        </div>
+
+        <div style={styles.statCard}>
+          <h2>{draftProducts.length}</h2>
+          <p>Drafts</p>
+        </div>
+      </div>
+
+      <div style={styles.headingRow}>
+        <h2>Pending Product Listings</h2>
+
+        <button
+          style={styles.refreshButton}
+          onClick={loadListings}
+        >
+          Refresh Products
+        </button>
+      </div>
+
+      {pendingProducts.length === 0 ? (
+        <p>No pending products awaiting approval.</p>
+      ) : (
+        pendingProducts.map((item) => (
+          <div key={item.id} style={styles.productCard}>
+            <h3>{item.title || "Untitled Product"}</h3>
+
+            <p>
+              <strong>Price:</strong>{" "}
+              {item.price ?? "N/A"}{" "}
+              {item.currency || ""}
+            </p>
+
+            <p>
+              <strong>City:</strong>{" "}
+              {item.city || "N/A"}
+            </p>
+
+            <p>
+              <strong>Seller:</strong>{" "}
+              {item.profiles?.display_name || "Unknown"}
+            </p>
+
+            <p>
+              <strong>Seller ID:</strong>{" "}
+              {item.seller_id}
+            </p>
+
+            <p>
+              <strong>Description:</strong>{" "}
+              {item.description || "No description"}
+            </p>
+
+            <p>
+              <strong>Submitted:</strong>{" "}
+              {item.created_at
+                ? new Date(item.created_at).toLocaleString()
+                : "N/A"}
+            </p>
+
+            <p>
+              <strong>Status:</strong>{" "}
+              <span style={styles.status}>
+                {item.status}
+              </span>
+            </p>
+
+            <div style={styles.actions}>
+              <button
+                style={styles.approveButton}
+                disabled={updatingListingId === item.id}
+                onClick={() =>
+                  updateListingStatus(item.id, "active")
+                }
+              >
+                {updatingListingId === item.id
+                  ? "Updating..."
+                  : "Approve Product"}
+              </button>
+
+              <button
+                style={styles.rejectButton}
+                disabled={updatingListingId === item.id}
+                onClick={() =>
+                  updateListingStatus(item.id, "rejected")
+                }
+              >
+                {updatingListingId === item.id
+                  ? "Updating..."
+                  : "Reject Product"}
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* ADVERTISEMENT STATISTICS */}
+
+      <h2 style={styles.sectionTitle}>
+        Advertisement Statistics
+      </h2>
 
       <div style={styles.stats}>
         <div style={styles.statCard}>
@@ -256,7 +493,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Payment Summary */}
+      {/* PAYMENT SUMMARY */}
 
       <h2 style={styles.sectionTitle}>
         Payment Summary
@@ -286,15 +523,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {message && (
-        <p style={styles.success}>{message}</p>
-      )}
-
-      {error && (
-        <p style={styles.error}>{error}</p>
-      )}
-
-      {/* Featured Advertisements */}
+      {/* FEATURED ADVERTISEMENTS */}
 
       <div style={styles.headingRow}>
         <h2>Featured Ads</h2>
@@ -303,7 +532,7 @@ export default function AdminPage() {
           style={styles.refreshButton}
           onClick={loadAds}
         >
-          Refresh
+          Refresh Ads
         </button>
       </div>
 
@@ -465,6 +694,14 @@ const styles = {
     textAlign: "center",
   },
 
+  pendingCard: {
+    background: "#fef3c7",
+    color: "#92400e",
+    padding: "15px",
+    borderRadius: "8px",
+    textAlign: "center",
+  },
+
   revenueCard: {
     background: "#dcfce7",
     color: "#166534",
@@ -478,6 +715,7 @@ const styles = {
     justifyContent: "space-between",
     alignItems: "center",
     gap: "10px",
+    flexWrap: "wrap",
   },
 
   refreshButton: {
@@ -486,6 +724,15 @@ const styles = {
     color: "white",
     border: "none",
     borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  productCard: {
+    border: "1px solid #ddd",
+    borderRadius: "10px",
+    padding: "18px",
+    marginBottom: "15px",
+    background: "white",
   },
 
   adCard: {
@@ -527,6 +774,7 @@ const styles = {
     display: "flex",
     gap: "10px",
     marginTop: "15px",
+    flexWrap: "wrap",
   },
 
   approveButton: {
@@ -535,6 +783,7 @@ const styles = {
     color: "white",
     border: "none",
     borderRadius: "6px",
+    cursor: "pointer",
   },
 
   rejectButton: {
@@ -543,6 +792,7 @@ const styles = {
     color: "white",
     border: "none",
     borderRadius: "6px",
+    cursor: "pointer",
   },
 
   success: {
