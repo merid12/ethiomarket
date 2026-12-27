@@ -1,4 +1,6 @@
 
+import { LanguageProvider } from "./language-context";
+
 export const metadata = {
   title: "EthioMarket - Buy and Sell in Ethiopia",
   description:
@@ -15,7 +17,9 @@ export default function RootLayout({ children }) {
           fontFamily: "Arial, sans-serif"
         }}
       >
-        {children}
+        <LanguageProvider>
+          {children}
+        </LanguageProvider>
       </body>
     </html>
   );
