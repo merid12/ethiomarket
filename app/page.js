@@ -42,6 +42,7 @@ export default function Home() {
           currency,
           city,
           category_id,
+          created_at,
           listing_images(image_url)
         `)
         .eq("status", "active")
@@ -192,10 +193,8 @@ export default function Home() {
     return matchesSearch && matchesCategory;
   }
 
-  const filteredListings = listings.filter(matchesFilters);
-
-  // Remove duplicate featured products using listing_id.
-  // The newest advertisement record is kept first.
+  // Remove duplicate featured products.
+  // Keep one card per listing.
   const uniqueFeaturedProducts = Array.from(
     new Map(
       featuredAds
@@ -204,6 +203,21 @@ export default function Home() {
     ).values()
   );
 
+  // IDs of products with currently active featured advertisements.
+  const featuredListingIds = new Set(
+    featuredAds
+      .filter((ad) => ad.listings)
+      .map((ad) => ad.listing_id)
+  );
+
+  // Exclude featured products from Latest Products.
+  const filteredListings = listings.filter(
+    (item) =>
+      !featuredListingIds.has(item.id) &&
+      matchesFilters(item)
+  );
+
+  // Apply search and category filters to featured products.
   const filteredFeaturedAds = uniqueFeaturedProducts.filter(
     matchesFilters
   );
@@ -541,7 +555,7 @@ export default function Home() {
               )?.name || "Selected Category"}
         </h2>
 
-        {loading ? (
+        {loading || featuredLoading ? (
           <p>Loading products...</p>
         ) : filteredListings.length === 0 ? (
           <p>No products found in this category.</p>
