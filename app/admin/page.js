@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -17,12 +16,10 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const [updatingId, setUpdatingId] = useState("");
-  const [updatingListingId, setUpdatingListingId] = useState("");
-  const [deletingListingId, setDeletingListingId] = useState("");
-  const [proofLoading, setProofLoading] = useState("");
-
-  // PRODUCT MANAGEMENT FILTERS
+  const [updatingId, setUpdatingId] = useState(null);
+  const [updatingListingId, setUpdatingListingId] = useState(null);
+  const [deletingListingId, setDeletingListingId] = useState(null);
+  const [proofLoading, setProofLoading] = useState(null);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -31,47 +28,52 @@ export default function AdminPage() {
     checkAdmin();
   }, []);
 
-  // CHECK ADMIN ACCESS
-
+  // Check whether the logged-in user is an administrator.
   async function checkAdmin() {
     setLoading(true);
     setError("");
 
-    const { data: userData, error: userError } =
-      await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-    if (userError || !userData?.user) {
-      router.replace("/login");
-      return;
-    }
+      if (userError || !user) {
+        router.replace("/login");
+        return;
+      }
 
-    const { data: adminRecord, error: adminError } =
-      await supabase
+      const { data: admin, error: adminError } = await supabase
         .from("admin_users")
         .select("user_id")
-        .eq("user_id", userData.user.id)
+        .eq("user_id", user.id)
         .maybeSingle();
 
-    if (adminError || !adminRecord) {
-      setIsAdmin(false);
+      if (adminError) {
+        throw adminError;
+      }
+
+      if (!admin) {
+        setIsAdmin(false);
+        setLoading(false);
+        return;
+      }
+
+      setIsAdmin(true);
+
+      await Promise.all([loadAds(), loadListings()]);
+    } catch (err) {
+      console.error("Admin check error:", err);
+      setError(err.message || "Unable to verify administrator access.");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    setIsAdmin(true);
-
-    await Promise.all([
-      loadAds(),
-      loadListings(),
-    ]);
-
-    setLoading(false);
   }
 
-  // LOAD FEATURED ADS
-
+  // Load featured advertisements.
   async function loadAds() {
-    const { data, error } = await supabase
+    const { data, error: adsError } = await supabase
       .from("featured_ads")
       .select(`
         id,
@@ -93,87 +95,87 @@ export default function AdminPage() {
       `)
       .order("created_at", { ascending: false });
 
-    if (error) {
-      setError("Featured Ads: " + error.message);
-      setAds([]);
-    } else {
-      setAds(data || []);
+    if (adsError) {
+      console.error("Load ads error:", adsError);
+      throw adsError;
     }
+
+    setAds(data || []);
   }
 
-  // LOAD PRODUCTS AND SELLER NAMES
-
+  // Load products and their seller names.
+  // Seller names are fetched separately from profiles.
   async function loadListings() {
-    const { data: listingData, error: listingError } =
-      await supabase
-        .from("listings")
-        .select(`
-          id,
-          seller_id,
-          title,
-          description,
-          price,
-          currency,
-          city,
-          status,
-          created_at
-        `)
-        .order("created_at", { ascending: false });
+    const { data, error: listingsError } = await supabase
+      .from("listings")
+      .select(`
+        id,
+        seller_id,
+        title,
+        description,
+        price,
+        currency,
+        city,
+        status,
+        created_at
+      `)
+      .order("created_at", { ascending: false });
 
-    if (listingError) {
-      setError("Product Listings: " + listingError.message);
-      setListings([]);
-      return;
+    if (listingsError) {
+      console.error("Load listings error:", listingsError);
+      throw listingsError;
     }
 
     const sellerIds = [
-      ...new Set(
-        (listingData || [])
-          .map((item) => item.seller_id)
-          .filter(Boolean)
-      ),
+      ...new Set((data || []).map((item) => item.seller_id).filter(Boolean)),
     ];
 
-    let profileMap = {};
+    let profiles = [];
 
     if (sellerIds.length > 0) {
-      const { data: profileData, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select("id, display_name")
-          .in("id", sellerIds);
+      const { data: profileData, error: profilesError } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .in("id", sellerIds);
 
-      if (profileError) {
-        setError(
-          "Could not load seller names: " +
-          profileError.message
-        );
+      if (profilesError) {
+        console.error("Load profiles error:", profilesError);
       } else {
-        profileMap = Object.fromEntries(
-          (profileData || []).map((profile) => [
-            profile.id,
-            profile.display_name,
-          ])
-        );
+        profiles = profileData || [];
       }
     }
 
-    const listingsWithSellerNames = (listingData || []).map(
-      (item) => ({
-        ...item,
-        seller_name:
-          profileMap[item.seller_id] || "Unknown",
-      })
-    );
+    const sellerMap = {};
 
-    setListings(listingsWithSellerNames);
+    profiles.forEach((profile) => {
+      sellerMap[profile.id] = profile.display_name;
+    });
+
+    const listingsWithSeller = (data || []).map((listing) => ({
+      ...listing,
+      seller_name: sellerMap[listing.seller_id] || "Unknown Seller",
+    }));
+
+    setListings(listingsWithSeller);
   }
 
-  // APPROVE OR REJECT PENDING PRODUCT
+  // Refresh dashboard information.
+  async function refreshDashboard() {
+    setError("");
+    setMessage("");
 
+    try {
+      await Promise.all([loadAds(), loadListings()]);
+      setMessage("Dashboard refreshed successfully.");
+    } catch (err) {
+      console.error("Refresh error:", err);
+      setError(err.message || "Unable to refresh dashboard.");
+    }
+  }
+
+  // Approve or reject a pending product.
   async function updateListingStatus(listingId, newStatus) {
-    const action =
-      newStatus === "active" ? "approve" : "reject";
+    const action = newStatus === "active" ? "approve" : "reject";
 
     const confirmed = window.confirm(
       `Are you sure you want to ${action} this product?`
@@ -185,22 +187,24 @@ export default function AdminPage() {
     setError("");
     setMessage("");
 
-    const { data, error } = await supabase
-      .from("listings")
-      .update({ status: newStatus })
-      .eq("id", listingId)
-      .eq("status", "pending")
-      .select("id")
-      .maybeSingle();
+    try {
+      const { data, error: updateError } = await supabase
+        .from("listings")
+        .update({ status: newStatus })
+        .eq("id", listingId)
+        .select("id")
+        .maybeSingle();
 
-    if (error) {
-      setError("Product update failed: " + error.message);
-    } else if (!data) {
-      setError(
-        "Product was not updated. It may no longer be pending."
-      );
-      await loadListings();
-    } else {
+      if (updateError) {
+        throw updateError;
+      }
+
+      if (!data) {
+        throw new Error(
+          "The product was not updated. Check administrator permissions."
+        );
+      }
+
       setMessage(
         newStatus === "active"
           ? "Product approved successfully."
@@ -208,16 +212,18 @@ export default function AdminPage() {
       );
 
       await loadListings();
+    } catch (err) {
+      console.error("Update listing error:", err);
+      setError(err.message || "Unable to update product.");
+    } finally {
+      setUpdatingListingId(null);
     }
-
-    setUpdatingListingId("");
   }
 
-  // RESTORE REJECTED PRODUCT
-
+  // Restore a rejected product.
   async function restoreProduct(listingId) {
     const confirmed = window.confirm(
-      "Are you sure you want to restore this rejected product? It will become active and visible on the marketplace."
+      "Are you sure you want to restore this product?"
     );
 
     if (!confirmed) return;
@@ -226,31 +232,36 @@ export default function AdminPage() {
     setError("");
     setMessage("");
 
-    const { data, error } = await supabase
-      .from("listings")
-      .update({ status: "active" })
-      .eq("id", listingId)
-      .eq("status", "rejected")
-      .select("id")
-      .maybeSingle();
+    try {
+      const { data, error: updateError } = await supabase
+        .from("listings")
+        .update({ status: "active" })
+        .eq("id", listingId)
+        .select("id")
+        .maybeSingle();
 
-    if (error) {
-      setError("Could not restore product: " + error.message);
-    } else if (!data) {
-      setError("Product could not be restored.");
-    } else {
-      setMessage("Product restored successfully and is now active.");
+      if (updateError) {
+        throw updateError;
+      }
+
+      if (!data) {
+        throw new Error("The product could not be restored.");
+      }
+
+      setMessage("Product restored successfully.");
       await loadListings();
+    } catch (err) {
+      console.error("Restore product error:", err);
+      setError(err.message || "Unable to restore product.");
+    } finally {
+      setUpdatingListingId(null);
     }
-
-    setUpdatingListingId("");
   }
 
-  // DELETE PRODUCT
-
-  async function deleteProduct(listingId, title) {
+  // Delete a product.
+  async function deleteProduct(listingId) {
     const confirmed = window.confirm(
-      `WARNING: Permanently delete "${title}"? This action cannot be undone.`
+      "Are you sure you want to permanently delete this product? This action cannot be undone."
     );
 
     if (!confirmed) return;
@@ -259,60 +270,66 @@ export default function AdminPage() {
     setError("");
     setMessage("");
 
-    const { error } = await supabase
-      .from("listings")
-      .delete()
-      .eq("id", listingId);
+    try {
+      const { error: deleteError } = await supabase
+        .from("listings")
+        .delete()
+        .eq("id", listingId);
 
-    if (error) {
-      setError("Product deletion failed: " + error.message);
-    } else {
+      if (deleteError) {
+        throw deleteError;
+      }
+
       setMessage("Product deleted successfully.");
       await loadListings();
+      await loadAds();
+    } catch (err) {
+      console.error("Delete product error:", err);
+      setError(err.message || "Unable to delete product.");
+    } finally {
+      setDeletingListingId(null);
     }
-
-    setDeletingListingId("");
   }
 
-  // VIEW PAYMENT PROOF
-
+  // Open a seller's uploaded payment proof.
   async function viewPaymentProof(ad) {
     if (!ad.payment_proof_path) {
-      setError("No payment proof was uploaded for this request.");
+      setError("No payment proof was uploaded for this advertisement.");
       return;
     }
 
     setProofLoading(ad.id);
     setError("");
+    setMessage("");
 
-    const { data, error } = await supabase.storage
-      .from("featured-payment-proofs")
-      .createSignedUrl(ad.payment_proof_path, 60);
+    try {
+      const { data, error: signedUrlError } = await supabase.storage
+        .from("featured-payment-proofs")
+        .createSignedUrl(ad.payment_proof_path, 60);
 
-    if (error || !data?.signedUrl) {
-      setError(
-        "Could not open payment proof: " +
-        (error?.message || "Signed URL unavailable.")
-      );
+      if (signedUrlError) {
+        throw signedUrlError;
+      }
 
-      setProofLoading("");
-      return;
+      if (!data?.signedUrl) {
+        throw new Error("Unable to generate payment proof link.");
+      }
+
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      console.error("Payment proof error:", err);
+      setError(err.message || "Unable to open payment proof.");
+    } finally {
+      setProofLoading(null);
     }
-
-    window.open(
-      data.signedUrl,
-      "_blank",
-      "noopener,noreferrer"
-    );
-
-    setProofLoading("");
   }
 
-  // UPDATE FEATURED AD STATUS
-
+  // Approve or reject a featured advertisement.
   async function updateStatus(adId, newStatus) {
+    const action = newStatus === "approved" ? "approve" : "reject";
+
     const confirmed = window.confirm(
-      `Are you sure you want to ${newStatus} this Featured Ad?`
+      `Are you sure you want to ${action} this advertisement?`
     );
 
     if (!confirmed) return;
@@ -321,53 +338,67 @@ export default function AdminPage() {
     setError("");
     setMessage("");
 
-    const updateData =
-      newStatus === "approved"
-        ? {
-            status: "approved",
-            payment_status: "paid",
-          }
-        : {
-            status: "rejected",
-          };
+    try {
+      const updateData =
+        newStatus === "approved"
+          ? {
+              status: "approved",
+              payment_status: "paid",
+            }
+          : {
+              status: "rejected",
+            };
 
-    const { error } = await supabase
-      .from("featured_ads")
-      .update(updateData)
-      .eq("id", adId);
+      const { data, error: updateError } = await supabase
+        .from("featured_ads")
+        .update(updateData)
+        .eq("id", adId)
+        .select("id")
+        .maybeSingle();
 
-    if (error) {
-      setError(error.message);
-    } else {
+      if (updateError) {
+        throw updateError;
+      }
+
+      if (!data) {
+        throw new Error(
+          "The advertisement was not updated. Check administrator permissions."
+        );
+      }
+
       setMessage(
         newStatus === "approved"
-          ? "Featured Ad approved and payment marked as paid."
-          : "Featured Ad rejected successfully."
+          ? "Advertisement approved successfully."
+          : "Advertisement rejected successfully."
       );
 
       await loadAds();
+    } catch (err) {
+      console.error("Update advertisement error:", err);
+      setError(err.message || "Unable to update advertisement.");
+    } finally {
+      setUpdatingId(null);
     }
-
-    setUpdatingId("");
   }
 
-  // LOADING SCREEN
-
+  // Loading screen.
   if (loading) {
     return (
       <main style={styles.container}>
-        <p>Loading Admin Dashboard...</p>
+        <h2>Loading Admin Dashboard...</h2>
       </main>
     );
   }
 
-  // ACCESS CONTROL
-
+  // Access denied screen.
   if (!isAdmin) {
     return (
       <main style={styles.container}>
-        <h1>Access Denied</h1>
-        <p>Administrators only.</p>
+        <h2>Access Denied</h2>
+
+        <p>
+          You do not have administrator permission to access this page.
+        </p>
 
         <button
           style={styles.backButton}
@@ -379,216 +410,221 @@ export default function AdminPage() {
     );
   }
 
-  // ADVERTISEMENT STATISTICS
+  // Product statistics.
+  const totalListings = listings.length;
 
-  const pendingCount = ads.filter(
-    (ad) => ad.status === "pending"
-  ).length;
-
-  const approvedCount = ads.filter(
-    (ad) => ad.status === "approved"
-  ).length;
-
-  const rejectedCount = ads.filter(
-    (ad) => ad.status === "rejected"
-  ).length;
-
-  const expiredCount = ads.filter(
-    (ad) => ad.status === "expired"
-  ).length;
-
-  // PAYMENT SUMMARY
-
-  const paidAds = ads.filter(
-    (ad) => ad.payment_status === "paid"
-  );
-
-  const totalRevenue = paidAds.reduce(
-    (total, ad) => total + Number(ad.amount || 0),
-    0
-  );
-
-  const paidAdsCount = paidAds.length;
-
-  const pendingPaymentsCount = ads.filter(
-    (ad) => ad.payment_status === "pending"
-  ).length;
-
-  // PRODUCT STATISTICS
-
-  const pendingProducts = listings.filter(
+  const pendingListings = listings.filter(
     (item) => item.status === "pending"
   );
 
-  const activeProducts = listings.filter(
+  const activeListings = listings.filter(
     (item) => item.status === "active"
   );
 
-  const rejectedProducts = listings.filter(
+  const rejectedListings = listings.filter(
     (item) => item.status === "rejected"
   );
 
-  const draftProducts = listings.filter(
+  const draftListings = listings.filter(
     (item) => item.status === "draft"
   );
 
-  // SEARCH AND FILTER ALL PRODUCTS
+  // Advertisement statistics.
+  const now = new Date();
 
-  const filteredProducts = listings.filter((item) => {
-    const search = searchTerm.toLowerCase().trim();
+  const pendingAds = ads.filter(
+    (ad) => ad.status === "pending"
+  );
+
+  const approvedAds = ads.filter(
+    (ad) => ad.status === "approved"
+  );
+
+  const rejectedAds = ads.filter(
+    (ad) => ad.status === "rejected"
+  );
+
+  const expiredAds = ads.filter(
+    (ad) =>
+      ad.status === "expired" ||
+      (ad.status === "approved" &&
+        ad.expires_at &&
+        new Date(ad.expires_at) <= now)
+  );
+
+  const totalAds = ads.length;
+
+  // Payment statistics.
+  const totalPaid = ads
+    .filter((ad) => ad.payment_status === "paid")
+    .reduce((sum, ad) => sum + Number(ad.amount || 0), 0);
+
+  const pendingPayments = ads
+    .filter((ad) => ad.payment_status === "pending")
+    .reduce((sum, ad) => sum + Number(ad.amount || 0), 0);
+
+  const paidAdsCount = ads.filter(
+    (ad) => ad.payment_status === "paid"
+  ).length;
+
+  // Product search and status filtering.
+  const filteredListings = listings.filter((listing) => {
+    const search = searchTerm.toLowerCase();
 
     const matchesSearch =
-      !search ||
-      (item.title || "").toLowerCase().includes(search) ||
-      (item.seller_name || "").toLowerCase().includes(search) ||
-      (item.city || "").toLowerCase().includes(search);
+      (listing.title || "").toLowerCase().includes(search) ||
+      (listing.seller_name || "").toLowerCase().includes(search) ||
+      (listing.city || "").toLowerCase().includes(search) ||
+      (listing.status || "").toLowerCase().includes(search);
 
     const matchesStatus =
-      statusFilter === "all" ||
-      item.status === statusFilter;
+      statusFilter === "all" || listing.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
 
   return (
     <main style={styles.container}>
-      <h1>Admin Dashboard</h1>
+      <div style={styles.headingRow}>
+        <div>
+          <h1>Admin Dashboard</h1>
+          <p style={styles.subtitle}>
+            Manage products, advertisements, and payments.
+          </p>
+        </div>
 
-      <p style={styles.subtitle}>
-        Manage products and Featured Ads on EthioMarket.
-      </p>
+        <div style={styles.actions}>
+          <button
+            style={styles.backButton}
+            onClick={() => router.push("/")}
+          >
+            Back to Home
+          </button>
 
-      <button
-        style={styles.backButton}
-        onClick={() => router.push("/")}
-      >
-        ← Back to Home
-      </button>
+          <button
+            style={styles.refreshButton}
+            onClick={refreshDashboard}
+          >
+            Refresh Dashboard
+          </button>
+        </div>
+      </div>
 
       {message && (
-        <p style={styles.success}>{message}</p>
+        <p style={styles.success}>
+          {message}
+        </p>
       )}
 
       {error && (
-        <p style={styles.error}>{error}</p>
+        <p style={styles.error}>
+          {error}
+        </p>
       )}
 
       {/* PRODUCT STATISTICS */}
-
-      <h2 style={styles.sectionTitle}>
-        Product Statistics
-      </h2>
+      <h2 style={styles.sectionTitle}>Product Statistics</h2>
 
       <div style={styles.stats}>
         <div style={styles.statCard}>
-          <h2>{listings.length}</h2>
-          <p>Total Products</p>
+          <h3>{totalListings}</h3>
+          <p>Total Listings</p>
         </div>
 
         <div style={styles.pendingCard}>
-          <h2>{pendingProducts.length}</h2>
+          <h3>{pendingListings.length}</h3>
           <p>Pending</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{activeProducts.length}</h2>
+          <h3>{activeListings.length}</h3>
           <p>Active</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{rejectedProducts.length}</h2>
+          <h3>{rejectedListings.length}</h3>
           <p>Rejected</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{draftProducts.length}</h2>
+          <h3>{draftListings.length}</h3>
           <p>Drafts</p>
         </div>
       </div>
 
-      {/* PENDING PRODUCT APPROVAL */}
+      {/* PENDING PRODUCT LISTINGS */}
+      <h2 style={styles.sectionTitle}>
+        Pending Product Listings
+      </h2>
 
-      <div style={styles.headingRow}>
-        <h2>Pending Product Listings</h2>
-
-        <button
-          style={styles.refreshButton}
-          onClick={loadListings}
-        >
-          Refresh Products
-        </button>
-      </div>
-
-      {pendingProducts.length === 0 ? (
-        <p>No pending products awaiting approval.</p>
+      {pendingListings.length === 0 ? (
+        <p>No pending products.</p>
       ) : (
-        pendingProducts.map((item) => (
-          <div key={item.id} style={styles.productCard}>
-            <h3>{item.title || "Untitled Product"}</h3>
+        pendingListings.map((listing) => (
+          <div key={listing.id} style={styles.productCard}>
+            <h3>{listing.title || "Untitled Product"}</h3>
 
             <p>
               <strong>Price:</strong>{" "}
-              {item.price ?? "N/A"}{" "}
-              {item.currency || ""}
+              {listing.price ?? "N/A"}{" "}
+              {listing.currency || "ETB"}
             </p>
 
             <p>
               <strong>City:</strong>{" "}
-              {item.city || "N/A"}
+              {listing.city || "N/A"}
             </p>
 
             <p>
               <strong>Seller:</strong>{" "}
-              {item.seller_name || "Unknown"}
+              {listing.seller_name}
             </p>
 
             <p>
               <strong>Seller ID:</strong>{" "}
-              {item.seller_id || "N/A"}
+              {listing.seller_id || "N/A"}
             </p>
 
             <p>
               <strong>Description:</strong>{" "}
-              {item.description || "No description"}
+              {listing.description || "No description"}
             </p>
 
             <p>
-              <strong>Submitted:</strong>{" "}
-              {item.created_at
-                ? new Date(item.created_at).toLocaleString()
+              <strong>Request Date:</strong>{" "}
+              {listing.created_at
+                ? new Date(listing.created_at).toLocaleString()
                 : "N/A"}
             </p>
 
             <p>
               <strong>Status:</strong>{" "}
               <span style={styles.status}>
-                {item.status}
+                {listing.status}
               </span>
             </p>
 
             <div style={styles.actions}>
               <button
                 style={styles.approveButton}
-                disabled={updatingListingId === item.id}
+                disabled={updatingListingId === listing.id}
                 onClick={() =>
-                  updateListingStatus(item.id, "active")
+                  updateListingStatus(listing.id, "active")
                 }
               >
-                {updatingListingId === item.id
+                {updatingListingId === listing.id
                   ? "Updating..."
                   : "Approve Product"}
               </button>
 
               <button
                 style={styles.rejectButton}
-                disabled={updatingListingId === item.id}
+                disabled={updatingListingId === listing.id}
                 onClick={() =>
-                  updateListingStatus(item.id, "rejected")
+                  updateListingStatus(listing.id, "rejected")
                 }
               >
-                {updatingListingId === item.id
-                  ? "Updating..."
-                  : "Reject Product"}
+                Reject Product
               </button>
             </div>
           </div>
@@ -596,19 +632,14 @@ export default function AdminPage() {
       )}
 
       {/* ALL PRODUCT MANAGEMENT */}
-
       <h2 style={styles.sectionTitle}>
         All Product Management
       </h2>
 
-      <p style={styles.subtitle}>
-        Search, filter, restore or remove marketplace listings.
-      </p>
-
       <div style={styles.filterContainer}>
         <input
           type="text"
-          placeholder="Search by product, seller or city..."
+          placeholder="Search by product, seller, or city..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           style={styles.searchInput}
@@ -620,92 +651,68 @@ export default function AdminPage() {
           style={styles.filterSelect}
         >
           <option value="all">All Statuses</option>
-          <option value="active">Active</option>
           <option value="pending">Pending</option>
+          <option value="active">Active</option>
           <option value="rejected">Rejected</option>
           <option value="draft">Draft</option>
           <option value="expired">Expired</option>
         </select>
-
-        <button
-          style={styles.refreshButton}
-          onClick={loadListings}
-        >
-          Refresh
-        </button>
       </div>
 
       <p>
-        Showing {filteredProducts.length} of {listings.length} products.
+        Showing {filteredListings.length} of {totalListings} products.
       </p>
 
-      {filteredProducts.length === 0 ? (
-        <p>No products match your search or filter.</p>
+      {filteredListings.length === 0 ? (
+        <p>No products found.</p>
       ) : (
-        filteredProducts.map((item) => (
-          <div key={item.id} style={styles.productCard}>
-            <h3>{item.title || "Untitled Product"}</h3>
+        filteredListings.map((listing) => (
+          <div key={listing.id} style={styles.productCard}>
+            <h3>{listing.title || "Untitled Product"}</h3>
 
             <p>
               <strong>Price:</strong>{" "}
-              {item.price ?? "N/A"}{" "}
-              {item.currency || ""}
+              {listing.price ?? "N/A"}{" "}
+              {listing.currency || "ETB"}
             </p>
 
             <p>
               <strong>City:</strong>{" "}
-              {item.city || "N/A"}
+              {listing.city || "N/A"}
             </p>
 
             <p>
               <strong>Seller:</strong>{" "}
-              {item.seller_name || "Unknown"}
-            </p>
-
-            <p>
-              <strong>Seller ID:</strong>{" "}
-              {item.seller_id || "N/A"}
+              {listing.seller_name}
             </p>
 
             <p>
               <strong>Description:</strong>{" "}
-              {item.description || "No description"}
-            </p>
-
-            <p>
-              <strong>Submitted:</strong>{" "}
-              {item.created_at
-                ? new Date(item.created_at).toLocaleString()
-                : "N/A"}
+              {listing.description || "No description"}
             </p>
 
             <p>
               <strong>Status:</strong>{" "}
               <span style={styles.status}>
-                {item.status}
+                {listing.status}
               </span>
             </p>
 
-            <div style={styles.actions}>
-              {item.status === "rejected" && (
-                <button
-                  style={styles.approveButton}
-                  disabled={updatingListingId === item.id}
-                  onClick={() => restoreProduct(item.id)}
-                >
-                  {updatingListingId === item.id
-                    ? "Restoring..."
-                    : "Restore Product"}
-                </button>
-              )}
+            <p>
+              <strong>Created:</strong>{" "}
+              {listing.created_at
+                ? new Date(listing.created_at).toLocaleString()
+                : "N/A"}
+            </p>
 
-              {item.status === "pending" && (
+            <div style={styles.actions}>
+              {listing.status === "pending" && (
                 <>
                   <button
                     style={styles.approveButton}
-                    disabled={updatingListingId === item.id}
+                    disabled={updatingListingId === listing.id}
                     onClick={() =>
-                      updateListingStatus(item.id, "active")
+                      updateListingStatus(listing.id, "active")
                     }
                   >
                     Approve
@@ -713,9 +720,9 @@ export default function AdminPage() {
 
                   <button
                     style={styles.rejectButton}
-                    disabled={updatingListingId === item.id}
+                    disabled={updatingListingId === listing.id}
                     onClick={() =>
-                      updateListingStatus(item.id, "rejected")
+                      updateListingStatus(listing.id, "rejected")
                     }
                   >
                     Reject
@@ -723,17 +730,22 @@ export default function AdminPage() {
                 </>
               )}
 
+              {listing.status === "rejected" && (
+                <button
+                  style={styles.approveButton}
+                  disabled={updatingListingId === listing.id}
+                  onClick={() => restoreProduct(listing.id)}
+                >
+                  Restore Product
+                </button>
+              )}
+
               <button
                 style={styles.deleteButton}
-                disabled={deletingListingId === item.id}
-                onClick={() =>
-                  deleteProduct(
-                    item.id,
-                    item.title || "Untitled Product"
-                  )
-                }
+                disabled={deletingListingId === listing.id}
+                onClick={() => deleteProduct(listing.id)}
               >
-                {deletingListingId === item.id
+                {deletingListingId === listing.id
                   ? "Deleting..."
                   : "Delete Product"}
               </button>
@@ -743,80 +755,63 @@ export default function AdminPage() {
       )}
 
       {/* ADVERTISEMENT STATISTICS */}
-
       <h2 style={styles.sectionTitle}>
         Advertisement Statistics
       </h2>
 
       <div style={styles.stats}>
         <div style={styles.statCard}>
-          <h2>{ads.length}</h2>
-          <p>Total Ads</p>
+          <h3>{totalAds}</h3>
+          <p>Total Advertisements</p>
         </div>
 
-        <div style={styles.statCard}>
-          <h2>{pendingCount}</h2>
+        <div style={styles.pendingCard}>
+          <h3>{pendingAds.length}</h3>
           <p>Pending</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{approvedCount}</h2>
+          <h3>{approvedAds.length}</h3>
           <p>Approved</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{rejectedCount}</h2>
+          <h3>{rejectedAds.length}</h3>
           <p>Rejected</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{expiredCount}</h2>
+<h3>{expiredAds.length}</h3>
           <p>Expired</p>
         </div>
       </div>
 
       {/* PAYMENT SUMMARY */}
-
       <h2 style={styles.sectionTitle}>
         Payment Summary
       </h2>
 
       <div style={styles.paymentStats}>
         <div style={styles.revenueCard}>
-          <h2>
-            {totalRevenue.toLocaleString()} ETB
-          </h2>
-          <p>Total Revenue Collected</p>
+          <h3>{totalPaid.toLocaleString()} ETB</h3>
+          <p>Total Paid Advertisement Fees</p>
         </div>
 
-        <div style={styles.statCard}>
-          <h2>{paidAdsCount}</h2>
-          <p>Paid Advertisements</p>
-        </div>
-
-        <div style={styles.statCard}>
-          <h2>{pendingPaymentsCount}</h2>
+        <div style={styles.pendingCard}>
+          <h3>{pendingPayments.toLocaleString()} ETB</h3>
           <p>Pending Payments</p>
         </div>
 
         <div style={styles.statCard}>
-          <h2>{rejectedCount}</h2>
-          <p>Rejected Advertisements</p>
+          <h3>{paidAdsCount}</h3>
+          <p>Paid Advertisements</p>
         </div>
       </div>
 
       {/* FEATURED ADVERTISEMENTS */}
-
-      <div style={styles.headingRow}>
-        <h2>Featured Ads</h2>
-
-        <button
-          style={styles.refreshButton}
-          onClick={loadAds}
-        >
-          Refresh Ads
-        </button>
-      </div>
+      <h2 style={styles.sectionTitle}>
+        Featured Advertisements
+      </h2>
 
       {ads.length === 0 ? (
         <p>No Featured Ads found.</p>
@@ -828,8 +823,265 @@ export default function AdminPage() {
             </h3>
 
             <p>
-  <strong>Price:</strong>{" "}
-  {ad.listings?.price ?? "N/A"}{" "}
-  <strong>Currency:</strong>{" "}
-  {ad.listings?.currency ?? "ETB"}
-</p>
+              <strong>Price:</strong>{" "}
+              {ad.listings?.price ?? "N/A"}{" "}
+              <strong>Currency:</strong>{" "}
+              {ad.listings?.currency ?? "ETB"}
+            </p>
+
+            <p>
+              <strong>City:</strong>{" "}
+              {ad.listings?.city || "N/A"}
+            </p>
+
+            <p>
+              <strong>Advertisement Fee:</strong>{" "}
+              {ad.amount ?? 0} ETB
+            </p>
+
+            <p>
+              <strong>Payment Status:</strong>{" "}
+              {ad.payment_status || "N/A"}
+            </p>
+
+            <p>
+              <strong>Advertisement Status:</strong>{" "}
+              {ad.status || "N/A"}
+            </p>
+
+            <p>
+              <strong>Promotion Starts:</strong>{" "}
+              {ad.start_at
+                ? new Date(ad.start_at).toLocaleString()
+                : "N/A"}
+            </p>
+
+            <p>
+              <strong>Promotion Expires:</strong>{" "}
+              {ad.expires_at
+                ? new Date(ad.expires_at).toLocaleString()
+                : "N/A"}
+            </p>
+
+            <p>
+              <strong>Request Date:</strong>{" "}
+              {ad.created_at
+                ? new Date(ad.created_at).toLocaleString()
+                : "N/A"}
+            </p>
+
+            <div style={styles.actions}>
+              <button
+                style={styles.refreshButton}
+                disabled={proofLoading === ad.id}
+                onClick={() => viewPaymentProof(ad)}
+              >
+                {proofLoading === ad.id
+                  ? "Opening..."
+                  : "View Payment Proof"}
+              </button>
+
+              {ad.status === "pending" && (
+                <>
+                  <button
+                    style={styles.approveButton}
+                    disabled={updatingId === ad.id}
+                    onClick={() =>
+                      updateStatus(ad.id, "approved")
+                    }
+                  >
+                    {updatingId === ad.id
+                      ? "Updating..."
+                      : "Approve Advertisement"}
+                  </button>
+
+                  <button
+                    style={styles.rejectButton}
+                    disabled={updatingId === ad.id}
+                    onClick={() =>
+                      updateStatus(ad.id, "rejected")
+                    }
+                  >
+                    Reject Advertisement
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+    </main>
+  );
+}
+
+const styles = {
+  container: {
+    maxWidth: "1100px",
+    margin: "0 auto",
+    padding: "20px",
+    fontFamily: "Arial, sans-serif",
+  },
+
+  subtitle: {
+    color: "#666",
+    marginBottom: "20px",
+  },
+
+  sectionTitle: {
+    marginTop: "35px",
+    marginBottom: "15px",
+  },
+
+  stats: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+    gap: "12px",
+    marginBottom: "25px",
+  },
+
+  paymentStats: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+    gap: "12px",
+    marginBottom: "25px",
+  },
+
+  statCard: {
+    background: "#f1f5f9",
+    padding: "18px",
+    borderRadius: "10px",
+    textAlign: "center",
+  },
+
+  pendingCard: {
+    background: "#fff3cd",
+    padding: "18px",
+    borderRadius: "10px",
+    textAlign: "center",
+  },
+
+  revenueCard: {
+    background: "#dcfce7",
+    padding: "18px",
+    borderRadius: "10px",
+    textAlign: "center",
+  },
+
+  productCard: {
+    border: "1px solid #ddd",
+    padding: "18px",
+    borderRadius: "10px",
+    marginBottom: "15px",
+    background: "#fff",
+  },
+
+  adCard: {
+    border: "1px solid #ddd",
+    padding: "18px",
+    borderRadius: "10px",
+    marginBottom: "15px",
+    background: "#fff",
+  },
+
+  headingRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "10px",
+    marginTop: "30px",
+    marginBottom: "15px",
+  },
+
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "10px",
+    marginTop: "15px",
+  },
+
+  backButton: {
+    background: "#334155",
+    color: "#fff",
+    padding: "10px 16px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  refreshButton: {
+    background: "#2563eb",
+    color: "#fff",
+    padding: "10px 14px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  approveButton: {
+    background: "#16a34a",
+    color: "#fff",
+    padding: "10px 14px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  rejectButton: {
+    background: "#dc2626",
+    color: "#fff",
+    padding: "10px 14px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  deleteButton: {
+    background: "#7f1d1d",
+    color: "#fff",
+    padding: "10px 14px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  status: {
+    fontWeight: "bold",
+    textTransform: "capitalize",
+  },
+
+  success: {
+    background: "#dcfce7",
+    color: "#166534",
+    padding: "12px",
+    borderRadius: "6px",
+  },
+
+  error: {
+    background: "#fee2e2",
+    color: "#991b1b",
+    padding: "12px",
+    borderRadius: "6px",
+  },
+
+  filterContainer: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "10px",
+    marginBottom: "15px",
+  },
+
+  searchInput: {
+    flex: "1",
+    minWidth: "200px",
+    padding: "11px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+  },
+
+  filterSelect: {
+    padding: "11px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+  },
+};
