@@ -828,6 +828,8 @@ export default function AdminPage() {
             </h3>
 
             <p>
-              <strong>Price:</strong>{" "}
-              {ad.listings?.price ?? "N/A"}{" "}
-              {ad.
+  <strong>Price:</strong>{" "}
+  {ad.listings?.price ?? "N/A"}{" "}
+  <strong>Currency:</strong>{" "}
+  {ad.listings?.currency ?? "ETB"}
+</p>
