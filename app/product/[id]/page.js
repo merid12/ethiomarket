@@ -41,8 +41,7 @@ export default function ProductDetailsPage() {
           seller_id
         `)
         .eq("id", id)
-        .eq("status", "active")
-        .single();
+.single();
 
       if (productError) {
         console.error("Product error:", productError.message);
