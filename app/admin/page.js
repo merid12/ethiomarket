@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -17,6 +18,9 @@ export default function AdminPage() {
   const [message, setMessage] = useState("");
 
   const [updatingId, setUpdatingId] = useState(null);
+  const [verifyingId, setVerifyingId] = useState(null);
+  const [paymentReferences, setPaymentReferences] = useState({});
+
   const [updatingListingId, setUpdatingListingId] = useState(null);
   const [deletingListingId, setDeletingListingId] = useState(null);
   const [proofLoading, setProofLoading] = useState(null);
@@ -84,6 +88,9 @@ export default function AdminPage() {
         amount,
         payment_status,
         payment_proof_path,
+        payment_reference,
+        payment_verified_at,
+        payment_verified_by,
         created_at,
         listings (
           id,
@@ -104,7 +111,6 @@ export default function AdminPage() {
   }
 
   // Load products and their seller names.
-  // Seller names are fetched separately from profiles.
   async function loadListings() {
     const { data, error: listingsError } = await supabase
       .from("listings")
@@ -324,8 +330,84 @@ export default function AdminPage() {
     }
   }
 
+  // Verify payment using the secure Supabase database function.
+  async function verifyPayment(adId) {
+    const reference = (paymentReferences[adId] || "").trim();
+
+    if (!reference) {
+      setError("Enter the bank transaction reference number first.");
+      return;
+    }
+
+    const ad = ads.find((item) => item.id === adId);
+
+    if (!ad?.payment_proof_path) {
+      setError("Payment proof is required before verification.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Have you checked the actual bank transaction and confirmed that this payment was received?"
+    );
+
+    if (!confirmed) return;
+
+    setVerifyingId(adId);
+    setError("");
+    setMessage("");
+
+    try {
+      const { error: verifyError } = await supabase.rpc(
+        "verify_featured_ad_payment",
+        {
+          p_ad_id: adId,
+          p_payment_reference: reference,
+        }
+      );
+
+      if (verifyError) {
+        throw verifyError;
+      }
+
+      setMessage("Payment verified successfully.");
+
+      await loadAds();
+
+      setPaymentReferences((previous) => ({
+        ...previous,
+        [adId]: reference,
+      }));
+    } catch (err) {
+      console.error("Payment verification error:", err);
+      setError(err.message || "Unable to verify payment.");
+    } finally {
+      setVerifyingId(null);
+    }
+  }
+
   // Approve or reject a featured advertisement.
+  // Approval does NOT automatically mark payment as paid.
   async function updateStatus(adId, newStatus) {
+    const ad = ads.find((item) => item.id === adId);
+
+    if (!ad) {
+      setError("Advertisement not found.");
+      return;
+    }
+
+    if (newStatus === "approved") {
+      if (
+        ad.payment_status !== "paid" ||
+        !ad.payment_verified_at ||
+        !ad.payment_verified_by
+      ) {
+        setError(
+          "Verify the payment successfully before approving this advertisement."
+        );
+        return;
+      }
+    }
+
     const action = newStatus === "approved" ? "approve" : "reject";
 
     const confirmed = window.confirm(
@@ -339,20 +421,13 @@ export default function AdminPage() {
     setMessage("");
 
     try {
-      const updateData =
-        newStatus === "approved"
-          ? {
-              status: "approved",
-              payment_status: "paid",
-            }
-          : {
-              status: "rejected",
-            };
-
+      // Only update advertisement status.
+      // Payment is verified separately using verifyPayment().
       const { data, error: updateError } = await supabase
         .from("featured_ads")
-        .update(updateData)
+        .update({ status: newStatus })
         .eq("id", adId)
+        .eq("status", "pending")
         .select("id")
         .maybeSingle();
 
@@ -362,7 +437,7 @@ export default function AdminPage() {
 
       if (!data) {
         throw new Error(
-          "The advertisement was not updated. Check administrator permissions."
+          "The advertisement was not updated. Check its current status and administrator permissions."
         );
       }
 
@@ -712,8 +787,9 @@ export default function AdminPage() {
                     style={styles.approveButton}
                     disabled={updatingListingId === listing.id}
                     onClick={() =>
-                      updateListingStatus(listing.id, "active")
-                    }
+          
+  updateListingStatus(listing.id, "active")
+}
                   >
                     Approve
                   </button>
@@ -781,7 +857,7 @@ export default function AdminPage() {
         </div>
 
         <div style={styles.statCard}>
-<h3>{expiredAds.length}</h3>
+          <h3>{expiredAds.length}</h3>
           <p>Expired</p>
         </div>
       </div>
@@ -841,12 +917,16 @@ export default function AdminPage() {
 
             <p>
               <strong>Payment Status:</strong>{" "}
-              {ad.payment_status || "N/A"}
+              <span style={styles.status}>
+                {ad.payment_status || "N/A"}
+              </span>
             </p>
 
             <p>
               <strong>Advertisement Status:</strong>{" "}
-              {ad.status || "N/A"}
+              <span style={styles.status}>
+                {ad.status || "N/A"}
+              </span>
             </p>
 
             <p>
@@ -870,6 +950,23 @@ export default function AdminPage() {
                 : "N/A"}
             </p>
 
+            <p>
+              <strong>Bank Transaction Reference:</strong>{" "}
+              {ad.payment_reference || "Not recorded"}
+            </p>
+
+            <p>
+              <strong>Payment Verified At:</strong>{" "}
+              {ad.payment_verified_at
+                ? new Date(ad.payment_verified_at).toLocaleString()
+                : "Not verified"}
+            </p>
+
+            <p>
+              <strong>Verified By Admin ID:</strong>{" "}
+              {ad.payment_verified_by || "Not verified"}
+            </p>
+
             <div style={styles.actions}>
               <button
                 style={styles.refreshButton}
@@ -880,33 +977,98 @@ export default function AdminPage() {
                   ? "Opening..."
                   : "View Payment Proof"}
               </button>
-
-              {ad.status === "pending" && (
-                <>
-                  <button
-                    style={styles.approveButton}
-                    disabled={updatingId === ad.id}
-                    onClick={() =>
-                      updateStatus(ad.id, "approved")
-                    }
-                  >
-                    {updatingId === ad.id
-                      ? "Updating..."
-                      : "Approve Advertisement"}
-                  </button>
-
-                  <button
-                    style={styles.rejectButton}
-                    disabled={updatingId === ad.id}
-                    onClick={() =>
-                      updateStatus(ad.id, "rejected")
-                    }
-                  >
-                    Reject Advertisement
-                  </button>
-                </>
-              )}
             </div>
+
+            {/* PAYMENT VERIFICATION */}
+            {ad.status === "pending" &&
+              ad.payment_status !== "paid" && (
+                <div style={styles.verificationBox}>
+                  <h4>Payment Verification</h4>
+
+                  {ad.payment_proof_path ? (
+                    <>
+                      <p>
+                        Check the uploaded receipt and confirm
+                        the actual bank transaction before
+                        verifying this payment.
+                      </p>
+
+                      <label style={styles.inputLabel}>
+                        Bank Transaction Reference Number
+                      </label>
+
+                      <input
+                        type="text"
+                        placeholder="Enter bank transaction reference"
+                        value={paymentReferences[ad.id] || ""}
+                        onChange={(e) =>
+                          setPaymentReferences((previous) => ({
+                            ...previous,
+                            [ad.id]: e.target.value,
+                          }))
+                        }
+                        style={styles.referenceInput}
+                      />
+
+                      <button
+                        style={styles.verifyButton}
+                        disabled={
+                          verifyingId === ad.id ||
+                          !paymentReferences[ad.id]?.trim()
+                        }
+                        onClick={() => verifyPayment(ad.id)}
+                      >
+                        {verifyingId === ad.id
+                          ? "Verifying Payment..."
+                          : "Verify Payment"}
+                      </button>
+                    </>
+                  ) : (
+                    <p style={styles.warning}>
+                      No payment proof uploaded. Payment
+                      verification is unavailable.
+                    </p>
+                  )}
+                </div>
+              )}
+
+            {/* APPROVAL AND REJECTION */}
+            {ad.status === "pending" && (
+              <div style={styles.actions}>
+                <button
+                  style={
+                    ad.payment_status === "paid" &&
+                    ad.payment_verified_at &&
+                    ad.payment_verified_by
+                      ? styles.approveButton
+                      : styles.disabledButton
+                  }
+                  disabled={
+                    updatingId === ad.id ||
+                    ad.payment_status !== "paid" ||
+                    !ad.payment_verified_at ||
+                    !ad.payment_verified_by
+                  }
+                  onClick={() => updateStatus(ad.id, "approved")}
+                >
+                  {updatingId === ad.id
+                    ? "Updating..."
+                    : ad.payment_status === "paid" &&
+                        ad.payment_verified_at &&
+                        ad.payment_verified_by
+                      ? "Approve Advertisement"
+                      : "Verify Payment Before Approval"}
+                </button>
+
+                <button
+                  style={styles.rejectButton}
+                  disabled={updatingId === ad.id}
+                  onClick={() => updateStatus(ad.id, "rejected")}
+                >
+                  Reject Advertisement
+                </button>
+              </div>
+            )}
           </div>
         ))
       )}
@@ -1027,6 +1189,26 @@ const styles = {
     cursor: "pointer",
   },
 
+  verifyButton: {
+    background: "#0f766e",
+    color: "#fff",
+    padding: "12px 16px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+    marginTop: "12px",
+    width: "100%",
+  },
+
+  disabledButton: {
+    background: "#94a3b8",
+    color: "#fff",
+    padding: "10px 14px",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "not-allowed",
+  },
+
   rejectButton: {
     background: "#dc2626",
     color: "#fff",
@@ -1062,6 +1244,37 @@ const styles = {
     color: "#991b1b",
     padding: "12px",
     borderRadius: "6px",
+  },
+
+  warning: {
+    background: "#fff3cd",
+    color: "#92400e",
+    padding: "10px",
+    borderRadius: "6px",
+  },
+
+  verificationBox: {
+    background: "#f0fdfa",
+    border: "1px solid #99f6e4",
+    padding: "16px",
+    borderRadius: "8px",
+    marginTop: "18px",
+  },
+
+  inputLabel: {
+    display: "block",
+    fontWeight: "bold",
+    marginTop: "12px",
+    marginBottom: "8px",
+  },
+
+  referenceInput: {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "12px",
+    border: "1px solid #ccc",
+    borderRadius: "6px",
+    fontSize: "15px",
   },
 
   filterContainer: {
