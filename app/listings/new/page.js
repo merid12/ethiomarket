@@ -50,6 +50,22 @@ export default function NewListingPage() {
     setMessage("");
 
     try {
+          if (image) {
+      const allowedTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ];
+
+      if (!allowedTypes.includes(image.type)) {
+        throw new Error("Only JPG, PNG, and WebP images are allowed.");
+      }
+
+      if (image.size > 5 * 1024 * 1024) {
+        throw new Error("Image size must not exceed 5 MB.");
+      }
+          }
+          
       const {
         data: { user },
         error: authError
