@@ -391,7 +391,7 @@ export default function ProductDetailsPage() {
               </h3>
 
               <p style={{ margin: 0, color: "#666" }}>
-                📍 {seller?.city || "City not provided"}
+              📍 {seller?.city || product.city || "City not provided"}
               </p>
             </div>
           </div>
