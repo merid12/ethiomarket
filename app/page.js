@@ -578,20 +578,20 @@ export default function Home() {
           Make your listing stand out with Featured Ads.
         </p>
 
-        <a
-          href="/listings/new"
-          style={{
-            display: "inline-block",
-            background: "#e99b27",
-            color: "#172033",
-            padding: "13px 22px",
-            textDecoration: "none",
-            borderRadius: "8px",
-            fontWeight: "bold"
-          }}
-        >
-          Advertise Now
-        </a>
+        <Link
+  href="/featured-request"
+  style={{
+    display: "inline-block",
+    background: "#e99b27",
+    color: "#172033",
+    padding: "13px 22px",
+    textDecoration: "none",
+    borderRadius: "8px",
+    fontWeight: "bold"
+  }}
+>
+  Advertise Now
+</Link>
       </section>
 
       <footer
