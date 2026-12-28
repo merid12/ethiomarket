@@ -1,8 +1,17 @@
 
-const CACHE_NAME = "ethiomarket-static-v1";
+const CACHE_NAME = "ethiomarket-static-v2";
+const OFFLINE_URL = "/offline";
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll([
+        OFFLINE_URL,
+        "/icon-192.png",
+        "/icon-512.png"
+      ]);
+    }).then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -28,8 +37,24 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
-    request.mode === "navigate" ||
-    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/api/")
+  ) {
+    return;
+  }
+
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        return (
+          await cache.match(OFFLINE_URL)
+        ) || Response.error();
+      })
+    );
+    return;
+  }
+
+  if (
     !(
       url.pathname.startsWith("/_next/static/") ||
       url.pathname === "/icon-192.png" ||
