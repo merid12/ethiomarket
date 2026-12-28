@@ -1,4 +1,6 @@
 
+"use client";
+
 export default function OfflinePage() {
   return (
     <main
@@ -66,4 +68,3 @@ export default function OfflinePage() {
     </main>
   );
 }
-
