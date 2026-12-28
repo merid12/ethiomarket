@@ -6,8 +6,13 @@ export const metadata = {
   title: "EthioMarket - Buy and Sell in Ethiopia",
   description:
     "Discover products, advertise your business, and buy and sell across Ethiopia.",
-  manifest: "/manifest.json",
-  themeColor: "#15803d"
+  manifest: "/manifest.json"
+};
+
+export const viewport = {
+  themeColor: "#15803d",
+  width: "device-width",
+  initialScale: 1
 };
 
 export default function RootLayout({ children }) {
