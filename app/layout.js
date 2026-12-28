@@ -1,4 +1,3 @@
-
 import { LanguageProvider } from "./language-context";
 import ServiceWorkerRegister from "./service-worker-register";
 
